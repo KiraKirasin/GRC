@@ -1,9 +1,39 @@
 import type { Express } from 'express';
 import type { PrismaClient } from '@prisma/client';
 import { requirePermission } from '../auth/middleware.js';
+import { isEmailEnabled, sendMail, verifySmtpConnection } from './mailer.js';
 import { EMAIL_PROCESSES, defaultTemplateRows, processLabel } from './templates.js';
 
 export function registerEmailTemplateRoutes(app: Express, prisma: PrismaClient) {
+  app.get('/api/integrations/smtp', requirePermission('users:manage'), (_req, res) => {
+    res.json({ configured: isEmailEnabled() });
+  });
+
+  app.post('/api/integrations/smtp/test', requirePermission('users:manage'), async (req, res) => {
+    const to = String(req.body?.to || '').trim();
+    if (to.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
+      res.status(400).json({ error: 'A valid recipient email is required' });
+      return;
+    }
+
+    try {
+      await verifySmtpConnection();
+      const result = await sendMail({
+        to,
+        subject: 'NovaPay GRC SMTP relay test',
+        text: 'This is a test email from NovaPay GRC. The SMTP relay is configured and working.',
+      });
+      if (!result.sent || result.mode !== 'smtp') {
+        res.status(502).json({ error: 'SMTP relay connection or delivery failed' });
+        return;
+      }
+      res.json({ sent: true });
+    } catch (error) {
+      console.error('[email] SMTP test failed:', error);
+      res.status(502).json({ error: 'SMTP relay connection or delivery failed' });
+    }
+  });
+
   app.get('/api/email-templates', requirePermission('email-templates:read'), async (_req, res) => {
     try {
       const rows = await prisma.emailTemplate.findMany({ orderBy: [{ process: 'asc' }, { locale: 'asc' }] });

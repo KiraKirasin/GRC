@@ -41,6 +41,12 @@ export function isEmailEnabled(): boolean {
   return smtpConfigured();
 }
 
+export async function verifySmtpConnection(): Promise<void> {
+  const transport = getTransporter();
+  if (!transport) throw new Error('SMTP is not configured');
+  await transport.verify();
+}
+
 export function appOrigin(): string {
   return String(process.env.APP_ORIGIN || 'http://localhost:5200').replace(/\/$/, '');
 }

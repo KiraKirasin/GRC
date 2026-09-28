@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCompliance } from '../context/ComplianceContext';
+import { usePermission } from '../context/AuthContext';
+import { apiFetch } from '../lib/api';
 import { Integration, ConnectorConfig } from '../types';
 import IntegrationConfigurator from '../components/IntegrationConfigurator';
 
@@ -29,9 +31,29 @@ const iconMap: Record<string, string> = {
 export default function IntegrationsPage() {
   const { t } = useTranslation();
   const { integrations, updateIntegration } = useCompliance();
+  const canManage = usePermission('users:manage');
   const [configuringId, setConfiguringId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
+  const [smtpConfigured, setSmtpConfigured] = useState<boolean | null>(null);
+  const [smtpRecipient, setSmtpRecipient] = useState('');
+  const [smtpSending, setSmtpSending] = useState(false);
+  const [smtpMessage, setSmtpMessage] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    if (!canManage) return;
+    let cancelled = false;
+    apiFetch('/api/integrations/smtp')
+      .then(async response => {
+        if (!response.ok) throw new Error('SMTP status unavailable');
+        const data = await response.json() as { configured: boolean };
+        if (!cancelled) setSmtpConfigured(data.configured);
+      })
+      .catch(() => {
+        if (!cancelled) setSmtpConfigured(false);
+      });
+    return () => { cancelled = true; };
+  }, [canManage]);
 
   const configuringIntegration = integrations.find(i => i.id === configuringId) || null;
 
@@ -71,12 +93,75 @@ export default function IntegrationsPage() {
     }
   };
 
+  const handleSmtpTest = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSmtpSending(true);
+    setSmtpMessage(null);
+    try {
+      const response = await apiFetch('/api/integrations/smtp/test', {
+        method: 'POST',
+        body: JSON.stringify({ to: smtpRecipient }),
+      });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error || t('integrations.smtpTestFailed'));
+      setSmtpMessage({ ok: true, text: t('integrations.smtpTestSuccess') });
+    } catch (error) {
+      setSmtpMessage({
+        ok: false,
+        text: error instanceof Error ? error.message : t('integrations.smtpTestFailed'),
+      });
+    } finally {
+      setSmtpSending(false);
+    }
+  };
+
   return (
     <div>
       <div className="mb-6">
         <h2 className="text-2xl font-bold text-gray-900">{t('integrations.title')}</h2>
         <p className="text-sm text-gray-500 mt-1">{t('integrations.description')}</p>
       </div>
+
+      {canManage && (
+        <section className="mb-6 border border-gray-200 bg-white p-5 rounded-lg">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h3 className="font-semibold text-gray-900">{t('integrations.smtpTitle')}</h3>
+              <p className="text-sm text-gray-500 mt-1">{t('integrations.smtpDescription')}</p>
+            </div>
+            <span className={`text-xs font-medium ${smtpConfigured ? 'text-emerald-700' : 'text-gray-500'}`}>
+              {smtpConfigured === null
+                ? t('integrations.smtpChecking')
+                : smtpConfigured ? t('integrations.smtpConfigured') : t('integrations.smtpNotConfigured')}
+            </span>
+          </div>
+          <form onSubmit={handleSmtpTest} className="mt-4 flex flex-wrap items-end gap-3">
+            <label className="flex-1 min-w-[240px] text-sm font-medium text-gray-700">
+              {t('integrations.smtpRecipient')}
+              <input
+                type="email"
+                required
+                maxLength={254}
+                value={smtpRecipient}
+                onChange={event => setSmtpRecipient(event.target.value)}
+                className="mt-1 w-full px-3 py-2 border border-gray-300 rounded text-sm"
+              />
+            </label>
+            <button
+              type="submit"
+              disabled={smtpSending || !smtpConfigured}
+              className="px-4 py-2 text-sm bg-brand-600 text-white rounded hover:bg-brand-700 disabled:opacity-50"
+            >
+              {smtpSending ? t('integrations.smtpSending') : t('integrations.smtpSendTest')}
+            </button>
+          </form>
+          {smtpMessage && (
+            <p className={`mt-3 text-sm ${smtpMessage.ok ? 'text-emerald-700' : 'text-red-600'}`} role="status">
+              {smtpMessage.text}
+            </p>
+          )}
+        </section>
+      )}
 
       <div className="flex flex-wrap gap-3 mb-4">
         <input
