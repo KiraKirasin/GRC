@@ -37,23 +37,38 @@ export default function IntegrationsPage() {
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
   const [smtpConfigured, setSmtpConfigured] = useState<boolean | null>(null);
+  const [smtpForm, setSmtpForm] = useState({ host: '', port: '25', secure: false, fromAddress: '' });
+  const [smtpSaving, setSmtpSaving] = useState(false);
+  const [smtpFormMessage, setSmtpFormMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [smtpRecipient, setSmtpRecipient] = useState('');
   const [smtpSending, setSmtpSending] = useState(false);
   const [smtpMessage, setSmtpMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
-  useEffect(() => {
-    if (!canManage) return;
-    let cancelled = false;
+  const loadSmtpStatus = () => {
     apiFetch('/api/integrations/smtp')
       .then(async response => {
         if (!response.ok) throw new Error('SMTP status unavailable');
-        const data = await response.json() as { configured: boolean };
-        if (!cancelled) setSmtpConfigured(data.configured);
+        const data = await response.json() as {
+          configured: boolean;
+          settings: { host: string; port: number; secure: boolean; fromAddress: string } | null;
+        };
+        setSmtpConfigured(data.configured);
+        if (data.settings) {
+          setSmtpForm({
+            host: data.settings.host,
+            port: String(data.settings.port),
+            secure: data.settings.secure,
+            fromAddress: data.settings.fromAddress,
+          });
+        }
       })
-      .catch(() => {
-        if (!cancelled) setSmtpConfigured(false);
-      });
-    return () => { cancelled = true; };
+      .catch(() => setSmtpConfigured(false));
+  };
+
+  useEffect(() => {
+    if (!canManage) return;
+    loadSmtpStatus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canManage]);
 
   const configuringIntegration = integrations.find(i => i.id === configuringId) || null;
@@ -91,6 +106,34 @@ export default function IntegrationsPage() {
     const integ = integrations.find(i => i.id === id);
     if (integ) {
       setConfiguringId(id);
+    }
+  };
+
+  const handleSmtpSave = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSmtpSaving(true);
+    setSmtpFormMessage(null);
+    try {
+      const response = await apiFetch('/api/integrations/smtp', {
+        method: 'PUT',
+        body: JSON.stringify({
+          host: smtpForm.host.trim(),
+          port: Number(smtpForm.port),
+          secure: smtpForm.secure,
+          fromAddress: smtpForm.fromAddress.trim(),
+        }),
+      });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error || t('integrations.smtpSaveFailed'));
+      setSmtpFormMessage({ ok: true, text: t('integrations.smtpSaveSuccess') });
+      loadSmtpStatus();
+    } catch (error) {
+      setSmtpFormMessage({
+        ok: false,
+        text: error instanceof Error ? error.message : t('integrations.smtpSaveFailed'),
+      });
+    } finally {
+      setSmtpSaving(false);
     }
   };
 
@@ -136,7 +179,71 @@ export default function IntegrationsPage() {
                 : smtpConfigured ? t('integrations.smtpConfigured') : t('integrations.smtpNotConfigured')}
             </span>
           </div>
-          <form onSubmit={handleSmtpTest} className="mt-4 flex flex-wrap items-end gap-3">
+
+          <form onSubmit={handleSmtpSave} className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="text-sm font-medium text-gray-700">
+              {t('integrations.smtpHost')}
+              <input
+                type="text"
+                required
+                maxLength={255}
+                placeholder="relay-mail.forpost.local"
+                value={smtpForm.host}
+                onChange={event => setSmtpForm({ ...smtpForm, host: event.target.value })}
+                className="mt-1 w-full px-3 py-2 border border-gray-300 rounded text-sm"
+              />
+            </label>
+            <label className="text-sm font-medium text-gray-700">
+              {t('integrations.smtpPort')}
+              <input
+                type="number"
+                required
+                min={1}
+                max={65535}
+                placeholder="25"
+                value={smtpForm.port}
+                onChange={event => setSmtpForm({ ...smtpForm, port: event.target.value })}
+                className="mt-1 w-full px-3 py-2 border border-gray-300 rounded text-sm"
+              />
+            </label>
+            <label className="text-sm font-medium text-gray-700">
+              {t('integrations.smtpFrom')}
+              <input
+                type="text"
+                required
+                maxLength={255}
+                placeholder="NovaPay GRC <noreply@novapay.ua>"
+                value={smtpForm.fromAddress}
+                onChange={event => setSmtpForm({ ...smtpForm, fromAddress: event.target.value })}
+                className="mt-1 w-full px-3 py-2 border border-gray-300 rounded text-sm"
+              />
+            </label>
+            <label className="flex items-center gap-2 text-sm font-medium text-gray-700 mt-6">
+              <input
+                type="checkbox"
+                checked={smtpForm.secure}
+                onChange={event => setSmtpForm({ ...smtpForm, secure: event.target.checked })}
+                className="rounded border-gray-300"
+              />
+              {t('integrations.smtpSecure')}
+            </label>
+            <div className="sm:col-span-2">
+              <button
+                type="submit"
+                disabled={smtpSaving}
+                className="px-4 py-2 text-sm bg-brand-600 text-white rounded hover:bg-brand-700 disabled:opacity-50"
+              >
+                {smtpSaving ? t('common.saving') : t('common.save')}
+              </button>
+            </div>
+          </form>
+          {smtpFormMessage && (
+            <p className={`mt-2 text-sm ${smtpFormMessage.ok ? 'text-emerald-700' : 'text-red-600'}`} role="status">
+              {smtpFormMessage.text}
+            </p>
+          )}
+
+          <form onSubmit={handleSmtpTest} className="mt-4 pt-4 border-t border-gray-100 flex flex-wrap items-end gap-3">
             <label className="flex-1 min-w-[240px] text-sm font-medium text-gray-700">
               {t('integrations.smtpRecipient')}
               <input
@@ -151,7 +258,7 @@ export default function IntegrationsPage() {
             <button
               type="submit"
               disabled={smtpSending || !smtpConfigured}
-              className="px-4 py-2 text-sm bg-brand-600 text-white rounded hover:bg-brand-700 disabled:opacity-50"
+              className="px-4 py-2 text-sm border border-gray-300 text-gray-700 rounded hover:bg-gray-50 disabled:opacity-50"
             >
               {smtpSending ? t('integrations.smtpSending') : t('integrations.smtpSendTest')}
             </button>

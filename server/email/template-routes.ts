@@ -1,12 +1,52 @@
 import type { Express } from 'express';
 import type { PrismaClient } from '@prisma/client';
 import { requirePermission } from '../auth/middleware.js';
-import { isEmailEnabled, sendMail, verifySmtpConnection } from './mailer.js';
+import { isEmailEnabled, sendMail, setSmtpOverride, verifySmtpConnection } from './mailer.js';
 import { EMAIL_PROCESSES, defaultTemplateRows, processLabel } from './templates.js';
 
 export function registerEmailTemplateRoutes(app: Express, prisma: PrismaClient) {
-  app.get('/api/integrations/smtp', requirePermission('users:manage'), (_req, res) => {
-    res.json({ configured: isEmailEnabled() });
+  app.get('/api/integrations/smtp', requirePermission('users:manage'), async (_req, res) => {
+    try {
+      const saved = await prisma.smtpSetting.findUnique({ where: { id: 'default' } });
+      res.json({
+        configured: isEmailEnabled(),
+        settings: saved
+          ? { host: saved.host, port: saved.port, secure: saved.secure, fromAddress: saved.fromAddress }
+          : null,
+      });
+    } catch (error) {
+      console.error(error);
+      res.status(500).json({ error: 'Failed to load SMTP settings' });
+    }
+  });
+
+  app.put('/api/integrations/smtp', requirePermission('users:manage'), async (req, res) => {
+    try {
+      const host = String(req.body?.host || '').trim();
+      const fromAddress = String(req.body?.fromAddress || '').trim();
+      const port = Number(req.body?.port);
+      const secure = Boolean(req.body?.secure);
+      if (!host || host.length > 255) {
+        return res.status(400).json({ error: 'A valid SMTP host is required' });
+      }
+      if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        return res.status(400).json({ error: 'Port must be an integer between 1 and 65535' });
+      }
+      if (!fromAddress || fromAddress.length > 255) {
+        return res.status(400).json({ error: 'A "From" address is required' });
+      }
+
+      const saved = await prisma.smtpSetting.upsert({
+        where: { id: 'default' },
+        create: { id: 'default', host, port, secure, fromAddress, updatedBy: req.user?.email },
+        update: { host, port, secure, fromAddress, updatedBy: req.user?.email },
+      });
+      setSmtpOverride({ host: saved.host, port: saved.port, secure: saved.secure, fromAddress: saved.fromAddress });
+      res.json({ host: saved.host, port: saved.port, secure: saved.secure, fromAddress: saved.fromAddress });
+    } catch (error) {
+      console.error(error);
+      res.status(500).json({ error: 'Failed to save SMTP settings' });
+    }
   });
 
   app.post('/api/integrations/smtp/test', requirePermission('users:manage'), async (req, res) => {

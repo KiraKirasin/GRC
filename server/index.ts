@@ -20,10 +20,17 @@ import { backfillMissingSystemCodes } from './is-registry-codes.js';
 import { actsAsControlOwner, userOwnsControl } from './auth/ownership.js';
 import { roleForCompany } from './auth/permissions.js';
 import { registerEmailTemplateRoutes } from './email/template-routes.js';
+import { setSmtpOverride } from './email/mailer.js';
 
 const PORT = Number(process.env.PORT || 3100);
 const adapter = new PrismaLibSql({ url: process.env.DATABASE_URL || 'file:./grc.db' });
 const prisma = new PrismaClient({ adapter });
+
+void prisma.smtpSetting.findUnique({ where: { id: 'default' } })
+  .then((saved) => {
+    if (saved) setSmtpOverride({ host: saved.host, port: saved.port, secure: saved.secure, fromAddress: saved.fromAddress });
+  })
+  .catch((err) => console.error('[email] Failed to load SMTP settings:', err));
 
 const app = express();
 // Needed so express-rate-limit keys by real client IP behind Caddy/proxy.

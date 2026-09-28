@@ -41,6 +41,16 @@ model EmailTemplate {
   @@index([process])
 }
 
+model SmtpSetting {
+  id          String   @id @default("default")
+  host        String
+  port        Int      @default(25)
+  secure      Boolean  @default(false)
+  fromAddress String
+  updatedAt   DateTime @updatedAt
+  updatedBy   String?
+}
+
 model PasswordResetToken {
   id        String   @id @default(cuid())
   userId    String

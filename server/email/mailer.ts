@@ -8,9 +8,28 @@ export type SendMailInput = {
   html?: string;
 };
 
+export type SmtpOverride = {
+  host: string;
+  port: number;
+  secure: boolean;
+  fromAddress: string;
+};
+
 let transporter: Transporter | null | undefined;
+let dbOverride: SmtpOverride | null = null;
+
+/** Set/replace the DB-backed SMTP config (takes precedence over SMTP_* env vars). Pass null to clear. */
+export function setSmtpOverride(next: SmtpOverride | null): void {
+  dbOverride = next;
+  transporter = undefined;
+}
+
+export function getSmtpOverride(): SmtpOverride | null {
+  return dbOverride;
+}
 
 function smtpConfigured(): boolean {
+  if (dbOverride) return Boolean(dbOverride.host && dbOverride.fromAddress);
   return Boolean(process.env.SMTP_HOST && process.env.SMTP_FROM);
 }
 
@@ -20,14 +39,15 @@ function getTransporter(): Transporter | null {
     transporter = null;
     return null;
   }
-  const port = Number(process.env.SMTP_PORT || 587);
-  const secure = process.env.SMTP_SECURE === 'true' || port === 465;
+  const host = dbOverride?.host || process.env.SMTP_HOST;
+  const port = dbOverride ? dbOverride.port : Number(process.env.SMTP_PORT || 587);
+  const secure = dbOverride ? dbOverride.secure : (process.env.SMTP_SECURE === 'true' || port === 465);
   transporter = nodemailer.createTransport({
-    host: process.env.SMTP_HOST,
+    host,
     port,
     secure,
     auth:
-      process.env.SMTP_USER
+      !dbOverride && process.env.SMTP_USER
         ? {
             user: process.env.SMTP_USER,
             pass: process.env.SMTP_PASS || '',
@@ -63,7 +83,7 @@ export async function sendMail(input: SendMailInput): Promise<{ sent: boolean; m
     return { sent: false, mode: 'log' };
   }
 
-  const from = process.env.SMTP_FROM || 'noreply@localhost';
+  const from = dbOverride?.fromAddress || process.env.SMTP_FROM || 'noreply@localhost';
   const transport = getTransporter();
 
   if (!transport) {
