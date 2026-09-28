@@ -23,6 +23,7 @@ import { bumpTokenVersion, revokeTokenJti } from './tokens.js';
 import { loginLimiter } from '../rateLimit.js';
 import { notifyUserCreated } from '../email/notifications.js';
 import { sendMail, appOrigin, isEmailEnabled } from '../email/mailer.js';
+import { isLdapConfigured, readLdapUsers, testLdapConnection } from '../ldap.js';
 
 const RESET_TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour
 const MIN_PASSWORD_LENGTH = 8;
@@ -62,6 +63,64 @@ function serializeUser(user: {
 }
 
 export function registerAuthRoutes(app: Express, prisma: PrismaClient) {
+  app.get('/api/integrations/ldap/status', requirePermission('users:manage'), (_req, res) => {
+    res.json({ configured: isLdapConfigured() });
+  });
+
+  app.post('/api/integrations/ldap/test', requirePermission('users:manage'), async (_req, res) => {
+    try {
+      await testLdapConnection();
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('[ldap] Connection test failed:', error);
+      res.status(502).json({ error: 'LDAP connection failed. Check server configuration and API logs.' });
+    }
+  });
+
+  app.post('/api/integrations/ldap/sync', requirePermission('users:manage'), async (req, res) => {
+    try {
+      const directoryUsers = await readLdapUsers();
+      let created = 0;
+      let updated = 0;
+
+      for (const directoryUser of directoryUsers) {
+        const existing = await prisma.user.findUnique({ where: { email: directoryUser.email } });
+        if (existing) {
+          if (existing.name !== directoryUser.name) {
+            await prisma.user.update({ where: { id: existing.id }, data: { name: directoryUser.name } });
+            updated += 1;
+          }
+          continue;
+        }
+        await prisma.user.create({
+          data: {
+            email: directoryUser.email,
+            name: directoryUser.name,
+            passwordHash: await bcrypt.hash(crypto.randomBytes(48).toString('hex'), 10),
+            role: 'auditor',
+            companies: '{}',
+            active: false,
+          },
+        });
+        created += 1;
+      }
+
+      await auditFromRequest(prisma, req, {
+        category: 'security',
+        action: 'ldap_user_sync',
+        severity: 'warning',
+        entityType: 'user',
+        entityLabel: 'LDAP directory',
+        summary: `LDAP sync completed: ${created} users staged, ${updated} existing users updated`,
+        metadata: { created, updated, directoryEntries: directoryUsers.length },
+      });
+      res.json({ created, updated, total: directoryUsers.length });
+    } catch (error) {
+      console.error('[ldap] User sync failed:', error);
+      res.status(502).json({ error: 'LDAP user synchronization failed. Check server configuration and API logs.' });
+    }
+  });
+
   app.post('/api/auth/login', loginLimiter, async (req, res) => {
     const meta = clientMeta(req);
     try {
@@ -474,6 +533,28 @@ export function registerAuthRoutes(app: Express, prisma: PrismaClient) {
     } catch (error) {
       console.error(error);
       res.status(500).json({ error: 'Failed to load users' });
+    }
+  });
+
+  app.get('/api/assignees', requirePermission('app:read'), async (req, res) => {
+    try {
+      const requesterCompanies = Object.keys(req.user?.companies || {});
+      const requesterIsAdmin = req.user?.role === 'admin' ||
+        Object.values(req.user?.companies || {}).includes('admin');
+      const users = await prisma.user.findMany({
+        where: { active: true },
+        select: { name: true, email: true, role: true, companies: true },
+        orderBy: { name: 'asc' },
+      });
+      const assignees = users.filter(user => {
+        if (requesterIsAdmin || user.role === 'admin') return true;
+        const userCompanies = Object.keys(parseCompanyAccess(user.companies, user.role));
+        return userCompanies.some(company => requesterCompanies.includes(company));
+      }).map(({ name, email }) => ({ name, email }));
+      res.json(assignees);
+    } catch (error) {
+      console.error(error);
+      res.status(500).json({ error: 'Failed to load assignees' });
     }
   });
 

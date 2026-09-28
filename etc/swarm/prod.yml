@@ -31,6 +31,14 @@ services:
       start_period: 10s
     environment:
       <<: *common-variables
+      LDAP_URL: ${LDAP_URL:-}
+      LDAP_STARTTLS: ${LDAP_STARTTLS:-false}
+      LDAP_BASE_DN: ${LDAP_BASE_DN:-}
+      LDAP_BIND_DN: ${LDAP_BIND_DN:-}
+      LDAP_BIND_PASSWORD: ${LDAP_BIND_PASSWORD:-}
+      LDAP_USER_FILTER: ${LDAP_USER_FILTER:-(&(objectClass=person)(mail=*))}
+      LDAP_EMAIL_ATTRIBUTE: ${LDAP_EMAIL_ATTRIBUTE:-mail}
+      LDAP_NAME_ATTRIBUTE: ${LDAP_NAME_ATTRIBUTE:-displayName}
       SMTP_HOST: relay-mail.forpost.local
       SMTP_PORT: "25"
       SMTP_SECURE: "false"

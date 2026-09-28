@@ -5,6 +5,7 @@ import { usePermission } from '../context/AuthContext';
 import { apiFetch } from '../lib/api';
 import { Integration, ConnectorConfig } from '../types';
 import IntegrationConfigurator from '../components/IntegrationConfigurator';
+import LdapDirectoryPanel from '../components/LdapDirectoryPanel';
 
 const statusColors: Record<string, string> = {
   connected: 'bg-emerald-100 text-emerald-700',
@@ -162,6 +163,8 @@ export default function IntegrationsPage() {
           )}
         </section>
       )}
+
+      {canManage && <LdapDirectoryPanel />}
 
       <div className="flex flex-wrap gap-3 mb-4">
         <input

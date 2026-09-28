@@ -8,6 +8,7 @@ import { actsAsControlOwner, canLinkRegistryToProject, userHasPermission } from 
 import { apiFetch } from '../lib/api';
 import { PROJECT_STATUSES, ProjectStatus, ProjectReview, ProjectControl, ControlStatus, ControlAttachment, ControlMitigation, EMPTY_MITIGATION, TaskStatus, TaskPriority, FRAMEWORKS, compareDomainsByStandard, compareControlCodes, type ProjectSystem, type ProjectAsset, type ControlAssetEvidenceMap, type ControlSystemEvidenceMap } from '../types';
 import ProjectSystemsPanel from '../components/ProjectSystemsPanel';
+import AssigneeInput from '../components/AssigneeInput';
 import ProjectAssetsPanel from '../components/ProjectAssetsPanel';
 import { localizedControlText } from '../lib/localizedControl';
 
@@ -1419,7 +1420,7 @@ export default function ProjectDetailPage() {
 
           <form onSubmit={handleAddTask} className="flex flex-wrap gap-2 mb-4 p-3 bg-gray-50 rounded-lg">
             <input type="text" value={newTaskTitle} onChange={e => setNewTaskTitle(e.target.value)} placeholder={t('projects.taskTitle')} className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm flex-1 min-w-[150px]" required />
-            <input type="text" value={newTaskAssignee} onChange={e => setNewTaskAssignee(e.target.value)} placeholder={t('projects.assignee')} className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm w-[140px]" />
+            <AssigneeInput value={newTaskAssignee} onChange={setNewTaskAssignee} placeholder={t('projects.assignee')} className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm w-[180px]" />
             <input type="date" value={newTaskDue} onChange={e => setNewTaskDue(e.target.value)} className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm w-[140px]" />
             <button type="submit" className="px-3 py-1.5 text-sm bg-brand-600 text-white rounded-lg hover:bg-brand-700">{t('common.add')}</button>
           </form>
@@ -1439,7 +1440,7 @@ export default function ProjectDetailPage() {
                   {editingTaskId === task.id ? (
                     <div className="flex-1 flex flex-wrap gap-2 items-center">
                       <input type="text" value={editTaskTitle} onChange={e => setEditTaskTitle(e.target.value)} className="px-2 py-1 border border-gray-300 rounded text-sm flex-1 min-w-[120px]" />
-                      <input type="text" value={editTaskAssignee} onChange={e => setEditTaskAssignee(e.target.value)} className="px-2 py-1 border border-gray-300 rounded text-sm w-[120px]" placeholder={t('projects.assignee')} />
+                      <AssigneeInput value={editTaskAssignee} onChange={setEditTaskAssignee} className="px-2 py-1 border border-gray-300 rounded text-sm w-[180px]" placeholder={t('projects.assignee')} />
                       <input type="date" value={editTaskDue} onChange={e => setEditTaskDue(e.target.value)} className="px-2 py-1 border border-gray-300 rounded text-sm w-[130px]" />
                       <button onClick={() => handleSaveTaskEdit(task.id)} className="px-2 py-1 text-xs bg-emerald-600 text-white rounded hover:bg-emerald-700">✓</button>
                       <button onClick={() => setEditingTaskId(null)} className="px-2 py-1 text-xs text-gray-500 hover:text-gray-700">✕</button>
@@ -1727,7 +1728,7 @@ export default function ProjectDetailPage() {
                         <select value={editReviewStatus} onChange={e => setEditReviewStatus(e.target.value as any)} className="px-2 py-1 border border-gray-300 rounded text-xs">
                           <option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="changes_requested">Changes Requested</option>
                         </select>
-                        <input type="text" value={editReviewReviewer} onChange={e => setEditReviewReviewer(e.target.value)} className="px-2 py-1 border border-gray-300 rounded text-xs" placeholder="Reviewer" />
+                        <AssigneeInput value={editReviewReviewer} onChange={setEditReviewReviewer} className="px-2 py-1 border border-gray-300 rounded text-xs" placeholder="Reviewer" />
                       </div>
                       <textarea value={editReviewComments} onChange={e => setEditReviewComments(e.target.value)} className="w-full px-2 py-1 border border-gray-300 rounded text-xs" rows={2} />
                       <div className="flex gap-1">
@@ -1784,12 +1785,11 @@ export default function ProjectDetailPage() {
                     <option key={stage} value={stage}>{stage}</option>
                   ))}
                 </select>
-                <input
-                  type="text"
+                <AssigneeInput
                   value={newReviewReviewer}
-                  onChange={e => setNewReviewReviewer(e.target.value)}
+                  onChange={setNewReviewReviewer}
                   placeholder={t('projects.reviewerOptional')}
-                  className="px-2 py-1.5 border border-gray-300 rounded text-xs min-w-[160px]"
+                  className="px-2 py-1.5 border border-gray-300 rounded text-xs min-w-[180px]"
                 />
                 <input
                   type="text"
@@ -1849,13 +1849,7 @@ export default function ProjectDetailPage() {
                   <option key={stage} value={stage}>{stage}</option>
                 ))}
               </select>
-              <input
-                type="text"
-                value={newReviewReviewer}
-                onChange={e => setNewReviewReviewer(e.target.value)}
-                placeholder="Reviewer"
-                className="px-2 py-1.5 border border-gray-300 rounded text-xs"
-              />
+              <AssigneeInput value={newReviewReviewer} onChange={setNewReviewReviewer} placeholder="Reviewer" className="px-2 py-1.5 border border-gray-300 rounded text-xs" />
               <input
                 type="text"
                 value={newReviewComments}
@@ -2040,12 +2034,10 @@ export default function ProjectDetailPage() {
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">{t('common.owner')}</label>
-                  <input
-                    type="text"
+                  <AssigneeInput
                     value={addCustom.owner}
-                    onChange={e => setAddCustom({ ...addCustom, owner: e.target.value })}
+                    onChange={owner => setAddCustom({ ...addCustom, owner })}
                     placeholder="email@novapay.ua"
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
                   />
                   <p className="text-xs text-gray-500 mt-1">{t('projects.ownerEmailHint')}</p>
                 </div>
@@ -2102,10 +2094,9 @@ export default function ProjectDetailPage() {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">{t('common.owner')}</label>
-                  <input
-                    type="text"
+                  <AssigneeInput
                     value={controlForm.owner}
-                    onChange={e => setControlForm({ ...controlForm, owner: e.target.value })}
+                    onChange={owner => setControlForm({ ...controlForm, owner })}
                     disabled={isControlOwnerOnly}
                     placeholder="email@novapay.ua"
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm disabled:bg-gray-50 disabled:text-gray-500"
@@ -2378,12 +2369,11 @@ export default function ProjectDetailPage() {
                       </div>
                       <div>
                         <label className="block text-sm font-medium text-gray-700 mb-1">{t('tasks.assignee')}</label>
-                        <input
-                          type="text"
+                        <AssigneeInput
                           value={controlForm.mitigation.assignee}
-                          onChange={e => setControlForm({
+                          onChange={assignee => setControlForm({
                             ...controlForm,
-                            mitigation: { ...controlForm.mitigation, assignee: e.target.value },
+                            mitigation: { ...controlForm.mitigation, assignee },
                           })}
                           className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
                         />

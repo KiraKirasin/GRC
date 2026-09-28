@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useRisks } from '../context/RiskContext';
 import { useCompliance } from '../context/ComplianceContext';
+import AssigneeInput from '../components/AssigneeInput';
 import {
   COMPANIES,
   CONTROL_FRAMEWORKS,
@@ -667,11 +668,11 @@ export default function RiskRegister() {
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">{t('riskRegister.riskOwner')}</label>
-                    <input type="text" value={form.riskOwner} onChange={(e) => setForm({ ...form, riskOwner: e.target.value })} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm" />
+                    <AssigneeInput value={form.riskOwner} onChange={riskOwner => setForm({ ...form, riskOwner })} />
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">{t('riskRegister.technicalOwner')}</label>
-                    <input type="text" value={form.technicalOwner} onChange={(e) => setForm({ ...form, technicalOwner: e.target.value })} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm" />
+                    <AssigneeInput value={form.technicalOwner} onChange={technicalOwner => setForm({ ...form, technicalOwner })} />
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">{t('riskRegister.created')}</label>
@@ -968,12 +969,12 @@ export default function RiskRegister() {
                             </div>
                             <div>
                               <label className="block text-xs text-gray-500 mb-1">{t('riskRegister.owner')}</label>
-                              <input
+                              <AssigneeInput
                                 className="w-full px-2 py-1.5 border border-gray-300 rounded text-sm"
                                 value={m.owner}
-                                onChange={(e) => setForm({
+                                onChange={owner => setForm({
                                   ...form,
-                                  mitigations: form.mitigations.map((x, i) => i === idx ? { ...x, owner: e.target.value } : x),
+                                  mitigations: form.mitigations.map((x, i) => i === idx ? { ...x, owner } : x),
                                 })}
                               />
                             </div>

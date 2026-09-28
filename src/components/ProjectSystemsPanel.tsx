@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiFetch } from '../lib/api';
+import AssigneeInput from './AssigneeInput';
 import type { ProjectSystem } from '../types';
 
 const EMPTY_FORM = {
@@ -528,12 +529,16 @@ export default function ProjectSystemsPanel({ projectId, canWrite, canLinkFromRe
                   <label className="block text-xs font-medium text-gray-600 mb-1">
                     {t(`projects.systemFields.${labelKey}`)}
                   </label>
-                  <input
-                    value={form[key]}
-                    onChange={(e) => setForm({ ...form, [key]: e.target.value })}
-                    required={key === 'name'}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
-                  />
+                  {key === 'owner' ? (
+                    <AssigneeInput value={form.owner} onChange={owner => setForm({ ...form, owner })} />
+                  ) : (
+                    <input
+                      value={form[key]}
+                      onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+                      required={key === 'name'}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                    />
+                  )}
                 </div>
               ))}
               <div>

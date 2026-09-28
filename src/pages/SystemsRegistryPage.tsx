@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useAuth, usePermission } from '../context/AuthContext';
 import { apiFetch } from '../lib/api';
 import { userCanAccessCompany } from '../lib/permissions';
+import AssigneeInput from '../components/AssigneeInput';
 import {
   COMPANIES,
   IS_PLACEMENTS,
@@ -551,12 +552,7 @@ export default function SystemsRegistryPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">{t('systemsRegistry.columns.supportOwner')}</label>
-                      <input
-                        type="text"
-                        value={form.supportOwner}
-                        onChange={e => setForm({ ...form, supportOwner: e.target.value })}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
-                      />
+                      <AssigneeInput value={form.supportOwner} onChange={supportOwner => setForm({ ...form, supportOwner })} />
                     </div>
                     <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">{t('systemsRegistry.columns.vendor')}</label>

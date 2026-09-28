@@ -32,10 +32,6 @@ export async function resolveUserEmail(
   });
   if (byName) return byName;
 
-  // If it looks like an email, notify even without a user row
-  if (raw.includes('@')) {
-    return { email: lower, name: raw };
-  }
   return null;
 }
 
