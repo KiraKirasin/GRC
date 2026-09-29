@@ -154,6 +154,17 @@ function normalizeSystemEvidence(raw: unknown): Record<string, { evidence: strin
   return normalizeAssetEvidence(raw);
 }
 
+function normalizeEvidenceNotes(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, string> = {};
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (!key || key.length > 300) continue;
+    const comment = String(val ?? '').trim().slice(0, 2000);
+    if (comment) out[key] = comment;
+  }
+  return out;
+}
+
 function serializeProjectControl(control: {
   evidence: string;
   evidenceLinks: string;
@@ -164,6 +175,7 @@ function serializeProjectControl(control: {
   assetIds?: string;
   assetEvidence?: string;
   systemEvidence?: string;
+  evidenceNotes?: string;
 } & Record<string, unknown>) {
   return {
     ...control,
@@ -176,6 +188,7 @@ function serializeProjectControl(control: {
     assetIds: parseJsonArray<string>(control.assetIds || '[]'),
     assetEvidence: normalizeAssetEvidence(parseJsonObject(control.assetEvidence || '{}')),
     systemEvidence: normalizeSystemEvidence(parseJsonObject(control.systemEvidence || '{}')),
+    evidenceNotes: normalizeEvidenceNotes(parseJsonObject(control.evidenceNotes || '{}')),
   };
 }
 
@@ -999,6 +1012,7 @@ export function registerProjectRoutes(app: Express, prisma: PrismaClient) {
       if (body.evidence !== undefined) data.evidence = JSON.stringify(body.evidence);
       if (body.evidenceLinks !== undefined) data.evidenceLinks = JSON.stringify(body.evidenceLinks);
       if (body.attachments !== undefined) data.attachments = JSON.stringify(body.attachments);
+      if (body.evidenceNotes !== undefined) data.evidenceNotes = JSON.stringify(normalizeEvidenceNotes(body.evidenceNotes));
       if (body.accessList !== undefined) data.accessList = JSON.stringify(body.accessList);
       if (body.mitigation !== undefined) data.mitigation = JSON.stringify(normalizeMitigation(body.mitigation));
       if (body.systemIds !== undefined) {
@@ -1064,7 +1078,7 @@ export function registerProjectRoutes(app: Express, prisma: PrismaClient) {
       const fields = [
         'title', 'description', 'organizationDescription', 'framework', 'category', 'status', 'owner',
         'controlDesign', 'source', 'lastReviewed', 'controlCode',
-        'evidence', 'evidenceLinks', 'attachments', 'accessList', 'mitigation', 'systemIds', 'systemEvidence', 'assetIds', 'assetEvidence',
+        'evidence', 'evidenceLinks', 'attachments', 'evidenceNotes', 'accessList', 'mitigation', 'systemIds', 'systemEvidence', 'assetIds', 'assetEvidence',
       ];
       await auditFromRequest(prisma, req, {
         category: 'data',

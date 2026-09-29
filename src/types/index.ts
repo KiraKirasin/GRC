@@ -676,6 +676,8 @@ export interface ProjectControl {
   evidence: string[];
   evidenceLinks: string[];
   attachments: ControlAttachment[];
+  /** Comment per evidence item, keyed "file:<name>" | "link:<url>" | "attachment:<id>" */
+  evidenceNotes: Record<string, string>;
   controlDesign: string;
   source: string;
   accessList: ControlAccess[];

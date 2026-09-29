@@ -91,6 +91,7 @@ export default function ProjectDetailPage() {
   const [controlForm, setControlForm] = useState({
     title: '', description: '', organizationDescription: '', framework: '', category: '', owner: '', lastReviewed: '', status: 'pending' as ControlStatus,
     evidence: [] as string[], evidenceLinks: [] as string[],
+    evidenceNotes: {} as Record<string, string>,
     systemIds: [] as string[],
     systemEvidence: {} as ControlSystemEvidenceMap,
     assetIds: [] as string[],
@@ -101,6 +102,10 @@ export default function ProjectDetailPage() {
   const [savingControl, setSavingControl] = useState(false);
   const [uploadingFiles, setUploadingFiles] = useState(false);
   const [attachmentError, setAttachmentError] = useState('');
+  const [showAddEvidenceRow, setShowAddEvidenceRow] = useState(false);
+  const [newEvidenceType, setNewEvidenceType] = useState<'link' | 'file'>('link');
+  const [newEvidenceValue, setNewEvidenceValue] = useState('');
+  const [newEvidenceComment, setNewEvidenceComment] = useState('');
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newTaskAssignee, setNewTaskAssignee] = useState('');
   const [newTaskDue, setNewTaskDue] = useState('');
@@ -472,15 +477,46 @@ export default function ProjectDetailPage() {
   };
 
   const removeEvidenceItem = (value: string) => {
-    setControlForm(prev => ({
-      ...prev,
-      evidence: prev.evidence.filter(e => e !== value),
-    }));
+    setControlForm(prev => {
+      const evidenceNotes = { ...prev.evidenceNotes };
+      delete evidenceNotes[`file:${value}`];
+      return { ...prev, evidence: prev.evidence.filter(e => e !== value), evidenceNotes };
+    });
+  };
+
+  const setEvidenceNote = (key: string, comment: string) => {
+    setControlForm(prev => ({ ...prev, evidenceNotes: { ...prev.evidenceNotes, [key]: comment } }));
+  };
+
+  const removeEvidenceLink = (url: string) => {
+    setControlForm(prev => {
+      const evidenceNotes = { ...prev.evidenceNotes };
+      delete evidenceNotes[`link:${url}`];
+      return { ...prev, evidenceLinks: prev.evidenceLinks.filter(u => u !== url), evidenceNotes };
+    });
+  };
+
+  const addEvidenceLinkRow = () => {
+    const url = newEvidenceValue.trim();
+    if (!url) return;
+    setControlForm(prev => {
+      if (prev.evidenceLinks.includes(url)) return prev;
+      const evidenceNotes = { ...prev.evidenceNotes };
+      if (newEvidenceComment.trim()) evidenceNotes[`link:${url}`] = newEvidenceComment.trim();
+      return { ...prev, evidenceLinks: [...prev.evidenceLinks, url], evidenceNotes };
+    });
+    setShowAddEvidenceRow(false);
+    setNewEvidenceValue('');
+    setNewEvidenceComment('');
   };
 
   const openEditControl = (c: ProjectControl) => {
     setAttachmentError('');
     setEvidenceDbSearch('');
+    setShowAddEvidenceRow(false);
+    setNewEvidenceType('link');
+    setNewEvidenceValue('');
+    setNewEvidenceComment('');
     setEditingControl(c);
     const mitigation: ControlMitigation = {
       ...EMPTY_MITIGATION,
@@ -498,6 +534,7 @@ export default function ProjectDetailPage() {
       status: c.status,
       evidence: c.evidence || [],
       evidenceLinks: c.evidenceLinks || [],
+      evidenceNotes: c.evidenceNotes || {},
       systemIds: c.systemIds || [],
       systemEvidence: c.systemEvidence || {},
       assetIds: c.assetIds || [],
@@ -604,8 +641,9 @@ export default function ProjectDetailPage() {
     setEditingControl(updated);
   };
 
-  const uploadControlFiles = async (files: FileList | null) => {
+  const uploadControlFiles = async (files: FileList | null, comment?: string) => {
     if (!editingControl || !files || files.length === 0) return;
+    const previousIds = new Set((editingControl.attachments || []).map(a => a.id));
     setUploadingFiles(true);
     setAttachmentError('');
     try {
@@ -621,6 +659,19 @@ export default function ProjectDetailPage() {
       }
       const updated = await res.json() as ProjectControl;
       applyControlUpdate(updated);
+      const trimmedComment = comment?.trim();
+      if (trimmedComment) {
+        const newIds = updated.attachments.filter(a => !previousIds.has(a.id)).map(a => a.id);
+        if (newIds.length) {
+          setControlForm(prev => {
+            const evidenceNotes = { ...prev.evidenceNotes };
+            for (const id of newIds) evidenceNotes[`attachment:${id}`] = trimmedComment;
+            return { ...prev, evidenceNotes };
+          });
+        }
+      }
+      setShowAddEvidenceRow(false);
+      setNewEvidenceComment('');
     } catch {
       setAttachmentError(t('projects.uploadFailed'));
     } finally {
@@ -642,6 +693,11 @@ export default function ProjectDetailPage() {
       }
       const updated = await res.json() as ProjectControl;
       applyControlUpdate(updated);
+      setControlForm(prev => {
+        const evidenceNotes = { ...prev.evidenceNotes };
+        delete evidenceNotes[`attachment:${att.id}`];
+        return { ...prev, evidenceNotes };
+      });
     } catch {
       setAttachmentError(t('projects.deleteAttachmentFailed'));
     }
@@ -2498,94 +2554,146 @@ export default function ProjectDetailPage() {
                   )}
                 </div>
                 {controlForm.evidence.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 mb-2">
-                    {controlForm.evidence.map(file => (
-                      <span key={file} className="inline-flex items-center gap-1 text-xs bg-blue-50 text-blue-700 px-2 py-1 rounded">
-                        {file}
-                        <button
-                          type="button"
-                          onClick={() => removeEvidenceItem(file)}
-                          className="text-blue-500 hover:text-blue-800 leading-none"
-                          aria-label={t('common.delete')}
-                        >
-                          ×
-                        </button>
-                      </span>
-                    ))}
-                  </div>
+                  <p className="text-xs text-gray-500 mb-3">{t('projects.evidenceSearchHint')}</p>
                 )}
-                <label className="block text-xs font-medium text-gray-500 mb-1">{t('projects.evidenceManualLabel')}</label>
-                <input
-                  type="text"
-                  value={controlForm.evidence.join(', ')}
-                  onChange={e => setControlForm({
-                    ...controlForm,
-                    evidence: e.target.value.split(',').map(s => s.trim()).filter(Boolean),
-                  })}
-                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm"
-                  placeholder={t('projects.evidenceManualPlaceholder')}
-                />
-                <p className="text-xs text-gray-500 mt-1">{t('projects.evidenceSearchHint')}</p>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">{t('database.evidenceLinks')}</label>
-                <input
-                  type="text"
-                  value={controlForm.evidenceLinks.join(', ')}
-                  onChange={e => setControlForm({
-                    ...controlForm,
-                    evidenceLinks: e.target.value.split(',').map(s => s.trim()).filter(Boolean),
-                  })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
-                  placeholder="https://..."
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">{t('database.attachments')}</label>
-                <p className="text-xs text-gray-500 mb-2">{t('projects.attachmentsHint')}</p>
-                {(editingControl.attachments || []).length > 0 && (
-                  <ul className="space-y-1.5 mb-3">
-                    {editingControl.attachments.map(att => (
-                      <li key={att.id} className="flex items-center justify-between gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm">
+
+                <p className="text-xs text-gray-500 mb-2">{t('projects.evidenceNotesHint')}</p>
+                <ul className="space-y-2 mb-3">
+                  {controlForm.evidence.map(file => (
+                    <li key={`file-${file}`} className="rounded-lg border border-gray-200 p-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-medium text-gray-900 truncate">📄 {file}</span>
+                        <button type="button" onClick={() => removeEvidenceItem(file)} className="text-xs text-red-600 hover:text-red-800 shrink-0">{t('common.delete')}</button>
+                      </div>
+                      <input
+                        type="text"
+                        value={controlForm.evidenceNotes[`file:${file}`] || ''}
+                        onChange={e => setEvidenceNote(`file:${file}`, e.target.value)}
+                        placeholder={t('projects.evidenceCommentPlaceholder')}
+                        className="mt-1.5 w-full px-2 py-1 border border-gray-200 rounded text-xs"
+                      />
+                    </li>
+                  ))}
+                  {controlForm.evidenceLinks.map(url => (
+                    <li key={`link-${url}`} className="rounded-lg border border-gray-200 p-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <a href={url} target="_blank" rel="noopener noreferrer" className="text-sm font-medium text-brand-700 hover:underline truncate">🔗 {url}</a>
+                        <button type="button" onClick={() => removeEvidenceLink(url)} className="text-xs text-red-600 hover:text-red-800 shrink-0">{t('common.delete')}</button>
+                      </div>
+                      <input
+                        type="text"
+                        value={controlForm.evidenceNotes[`link:${url}`] || ''}
+                        onChange={e => setEvidenceNote(`link:${url}`, e.target.value)}
+                        placeholder={t('projects.evidenceCommentPlaceholder')}
+                        className="mt-1.5 w-full px-2 py-1 border border-gray-200 rounded text-xs"
+                      />
+                    </li>
+                  ))}
+                  {(editingControl.attachments || []).map(att => (
+                    <li key={`att-${att.id}`} className="rounded-lg border border-gray-200 p-2.5">
+                      <div className="flex items-center justify-between gap-2">
                         <div className="min-w-0">
                           {att.storedName ? (
-                            <a href={attachmentUrl(editingControl.id, att)} className="text-brand-700 hover:underline font-medium truncate block" target="_blank" rel="noopener noreferrer">
+                            <a href={attachmentUrl(editingControl.id, att)} className="text-sm font-medium text-brand-700 hover:underline truncate block" target="_blank" rel="noopener noreferrer">
                               📎 {att.name}
                             </a>
                           ) : (
-                            <span className="font-medium text-gray-800 truncate block">📎 {att.name}</span>
+                            <span className="text-sm font-medium text-gray-800 truncate block">📎 {att.name}</span>
                           )}
                           <span className="text-xs text-gray-400">
                             {[formatFileSize(att.size), att.uploadedAt ? new Date(att.uploadedAt).toLocaleString() : ''].filter(Boolean).join(' · ')}
                           </span>
                         </div>
                         {canAttach && (
+                          <button type="button" onClick={() => deleteControlAttachment(att)} className="text-xs text-red-600 hover:text-red-800 font-medium shrink-0">
+                            {t('common.delete')}
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="text"
+                        value={controlForm.evidenceNotes[`attachment:${att.id}`] || ''}
+                        onChange={e => setEvidenceNote(`attachment:${att.id}`, e.target.value)}
+                        placeholder={t('projects.evidenceCommentPlaceholder')}
+                        className="mt-1.5 w-full px-2 py-1 border border-gray-200 rounded text-xs"
+                      />
+                    </li>
+                  ))}
+                  {controlForm.evidence.length === 0 && controlForm.evidenceLinks.length === 0 && (editingControl.attachments || []).length === 0 && (
+                    <li className="text-xs text-gray-400 italic">{t('projects.evidenceEmpty')}</li>
+                  )}
+                </ul>
+
+                {showAddEvidenceRow ? (
+                  <div className="rounded-lg border border-dashed border-gray-300 bg-gray-50 p-3 space-y-2">
+                    <div className="flex gap-4 text-sm">
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input type="radio" checked={newEvidenceType === 'link'} onChange={() => setNewEvidenceType('link')} />
+                        {t('projects.evidenceTypeLink')}
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input type="radio" checked={newEvidenceType === 'file'} onChange={() => setNewEvidenceType('file')} />
+                        {t('projects.evidenceTypeFile')}
+                      </label>
+                    </div>
+                    {newEvidenceType === 'link' && (
+                      <input
+                        type="text"
+                        value={newEvidenceValue}
+                        onChange={e => setNewEvidenceValue(e.target.value)}
+                        placeholder="https://..."
+                        className="w-full px-2 py-1.5 border border-gray-300 rounded text-sm"
+                      />
+                    )}
+                    <input
+                      type="text"
+                      value={newEvidenceComment}
+                      onChange={e => setNewEvidenceComment(e.target.value)}
+                      placeholder={t('projects.evidenceCommentPlaceholder')}
+                      className="w-full px-2 py-1.5 border border-gray-300 rounded text-sm"
+                    />
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => { setShowAddEvidenceRow(false); setNewEvidenceValue(''); setNewEvidenceComment(''); }}
+                        className="px-3 py-1.5 text-xs text-gray-600"
+                      >
+                        {t('common.cancel')}
+                      </button>
+                      {newEvidenceType === 'link' ? (
                         <button
                           type="button"
-                          onClick={() => deleteControlAttachment(att)}
-                          className="text-xs text-red-600 hover:text-red-800 font-medium shrink-0"
+                          disabled={!newEvidenceValue.trim()}
+                          onClick={addEvidenceLinkRow}
+                          className="px-3 py-1.5 text-xs bg-brand-600 text-white rounded hover:bg-brand-700 disabled:opacity-50"
                         >
-                          {t('common.delete')}
+                          {t('common.add')}
                         </button>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {canAttach && (
-                <label className="inline-flex items-center gap-2 px-3 py-2 border border-dashed border-gray-300 rounded-lg text-sm text-gray-700 hover:bg-gray-50 cursor-pointer">
-                  <input
-                    type="file"
-                    multiple
-                    className="hidden"
-                    disabled={uploadingFiles}
-                    onChange={e => {
-                      void uploadControlFiles(e.target.files);
-                      e.target.value = '';
-                    }}
-                  />
-                  {uploadingFiles ? t('projects.uploading') : `+ ${t('projects.addAttachments')}`}
-                </label>
+                      ) : canAttach ? (
+                        <label className="px-3 py-1.5 text-xs bg-brand-600 text-white rounded hover:bg-brand-700 cursor-pointer">
+                          {uploadingFiles ? t('projects.uploading') : t('projects.chooseFile')}
+                          <input
+                            type="file"
+                            multiple
+                            className="hidden"
+                            disabled={uploadingFiles}
+                            onChange={e => {
+                              void uploadControlFiles(e.target.files, newEvidenceComment);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowAddEvidenceRow(true)}
+                    className="px-3 py-1.5 text-sm border border-dashed border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50"
+                  >
+                    + {t('projects.addEvidenceLine')}
+                  </button>
                 )}
                 {attachmentError && <p className="text-xs text-red-600 mt-1.5">{attachmentError}</p>}
               </div>

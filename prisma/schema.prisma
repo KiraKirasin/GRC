@@ -353,6 +353,8 @@ model ProjectControl {
   evidence        String   @default("[]")
   evidenceLinks   String   @default("[]")
   attachments     String   @default("[]")
+  /// JSON map "file:<name>" | "link:<url>" | "attachment:<id>" → comment text
+  evidenceNotes   String   @default("{}")
   controlDesign   String   @default("")
   source          String   @default("")
   accessList      String   @default("[]")
