@@ -46,6 +46,10 @@ function getTransporter(): Transporter | null {
     host,
     port,
     secure,
+    // Internal relays on a plaintext port often advertise STARTTLS with a
+    // certificate Node won't trust; opportunistic upgrade then fails with
+    // ESOCKET. Skip it entirely when the config doesn't request TLS.
+    ignoreTLS: !secure,
     auth:
       !dbOverride && process.env.SMTP_USER
         ? {
