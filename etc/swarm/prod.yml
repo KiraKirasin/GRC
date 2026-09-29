@@ -8,6 +8,7 @@ x-common-variables: &common-variables
   PORT: 3001
   DATABASE_URL: file:/data/grc.db
   UPLOAD_DIR: /data/uploads/projects
+  APP_ORIGIN: https://grc.forpost.space
 
 
 services:
