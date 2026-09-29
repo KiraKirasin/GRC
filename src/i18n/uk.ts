@@ -778,6 +778,7 @@ export default {
       name: 'Назва системи',
       purpose: 'Опис / призначення',
       supportOwner: 'Відповідальний',
+      supportOwner2: 'Відповідальний 2',
       vendor: 'Розробник / виробник',
       placement: 'Розміщення',
       criticality: 'Критичність',

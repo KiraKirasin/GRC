@@ -388,6 +388,7 @@ model InformationSystem {
   name           String
   purpose        String   @default("")
   supportOwner   String   @default("")
+  supportOwner2  String   @default("")
   appServers     String   @default("")
   osContainer    String   @default("")
   dbServers      String   @default("")

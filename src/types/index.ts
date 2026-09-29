@@ -545,6 +545,7 @@ export interface InformationSystem {
   name: string;
   purpose: string;
   supportOwner: string;
+  supportOwner2: string;
   appServers: string;
   osContainer: string;
   dbServers: string;

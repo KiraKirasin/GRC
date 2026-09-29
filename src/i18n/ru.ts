@@ -853,6 +853,7 @@ export default {
       name: 'Название системы',
       purpose: 'Опис / назначение',
       supportOwner: 'Ответственный',
+      supportOwner2: 'Ответственный 2',
       vendor: 'Разработчик / производитель',
       placement: 'Размещение',
       criticality: 'Критичность',

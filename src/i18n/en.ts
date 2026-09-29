@@ -852,6 +852,7 @@ export default {
       name: 'Name',
       purpose: 'Purpose / description',
       supportOwner: 'Owner',
+      supportOwner2: 'Owner 2',
       vendor: 'Developer / vendor',
       placement: 'Placement',
       criticality: 'Criticality',

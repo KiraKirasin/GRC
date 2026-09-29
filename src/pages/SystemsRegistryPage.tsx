@@ -20,6 +20,7 @@ const EMPTY_FORM = {
   name: '',
   purpose: '',
   supportOwner: '',
+  supportOwner2: '',
   vendor: '',
   placement: '' as string,
   criticality: 'medium',
@@ -71,6 +72,7 @@ const REGISTRY_COLUMNS = [
   'name',
   'purpose',
   'supportOwner',
+  'supportOwner2',
   'vendor',
   'placement',
   'criticality',
@@ -121,6 +123,7 @@ export default function SystemsRegistryPage() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState<InformationSystem | null>(null);
+  const [viewingItem, setViewingItem] = useState<InformationSystem | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -200,6 +203,7 @@ export default function SystemsRegistryPage() {
       name: item.name,
       purpose: item.purpose,
       supportOwner: item.supportOwner,
+      supportOwner2: item.supportOwner2,
       vendor: item.vendor,
       placement: item.placement || '',
       criticality: item.criticality || 'medium',
@@ -400,6 +404,7 @@ export default function SystemsRegistryPage() {
                   {visibleColumns.has('name') && <th className="px-4 py-3 min-w-[10rem]">{t('systemsRegistry.columns.name')}</th>}
                   {visibleColumns.has('purpose') && <th className="px-4 py-3 min-w-[12rem]">{t('systemsRegistry.columns.purpose')}</th>}
                   {visibleColumns.has('supportOwner') && <th className="px-4 py-3 whitespace-nowrap">{t('systemsRegistry.columns.supportOwner')}</th>}
+                  {visibleColumns.has('supportOwner2') && <th className="px-4 py-3 whitespace-nowrap">{t('systemsRegistry.columns.supportOwner2')}</th>}
                   {visibleColumns.has('vendor') && <th className="px-4 py-3 whitespace-nowrap">{t('systemsRegistry.columns.vendor')}</th>}
                   {visibleColumns.has('placement') && <th className="px-4 py-3 whitespace-nowrap">{t('systemsRegistry.columns.placement')}</th>}
                   {visibleColumns.has('criticality') && <th className="px-4 py-3 whitespace-nowrap">{t('systemsRegistry.columns.criticality')}</th>}
@@ -412,16 +417,27 @@ export default function SystemsRegistryPage() {
                 {filtered.map(item => (
                   <tr key={item.id} className="hover:bg-gray-50/80 align-top">
                     {visibleColumns.has('systemCode') && <td className="px-4 py-3 whitespace-nowrap">
-                      <span className="font-mono text-xs font-semibold text-gray-900">{item.systemCode}</span>
+                      <button
+                        type="button"
+                        onClick={() => setViewingItem(item)}
+                        className="font-mono text-xs font-semibold text-brand-600 hover:underline"
+                      >
+                        {item.systemCode}
+                      </button>
                       <span className={`ml-1.5 inline-block px-1.5 py-0.5 rounded text-[10px] font-medium ${typeColors[item.systemType] || typeColors.app}`}>
                         {item.systemType}
                       </span>
                     </td>}
-                    {visibleColumns.has('name') && <td className="px-4 py-3 font-medium text-gray-900">{item.name}</td>}
+                    {visibleColumns.has('name') && <td className="px-4 py-3 font-medium text-gray-900">
+                      <button type="button" onClick={() => setViewingItem(item)} className="text-left hover:underline">
+                        {item.name}
+                      </button>
+                    </td>}
                     {visibleColumns.has('purpose') && <td className="px-4 py-3 text-gray-600 max-w-xs">
                       <span className="line-clamp-2" title={item.purpose}>{item.purpose || '—'}</span>
                     </td>}
                     {visibleColumns.has('supportOwner') && <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{item.supportOwner || '—'}</td>}
+                    {visibleColumns.has('supportOwner2') && <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{item.supportOwner2 || '—'}</td>}
                     {visibleColumns.has('vendor') && <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{item.vendor || '—'}</td>}
                     {visibleColumns.has('placement') && <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{placementLabel(item.placement)}</td>}
                     {visibleColumns.has('criticality') && <td className="px-4 py-3 whitespace-nowrap">
@@ -555,6 +571,10 @@ export default function SystemsRegistryPage() {
                       <AssigneeInput value={form.supportOwner} onChange={supportOwner => setForm({ ...form, supportOwner })} />
                     </div>
                     <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">{t('systemsRegistry.columns.supportOwner2')}</label>
+                      <AssigneeInput value={form.supportOwner2} onChange={supportOwner2 => setForm({ ...form, supportOwner2 })} />
+                    </div>
+                    <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">{t('systemsRegistry.columns.vendor')}</label>
                       <input
                         type="text"
@@ -638,6 +658,64 @@ export default function SystemsRegistryPage() {
                   </button>
                 </div>
               </form>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {viewingItem && (
+        <div className="fixed inset-0 z-50 bg-black/40 overflow-y-auto">
+          <div className="min-h-full flex items-start justify-center p-4 sm:p-6">
+            <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl my-4 sm:my-8 flex flex-col max-h-[calc(100vh-2rem)]">
+              <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 shrink-0">
+                <div>
+                  <h3 className="text-lg font-semibold text-gray-900">{viewingItem.name}</h3>
+                  <p className="text-xs font-mono text-gray-500 mt-0.5">{viewingItem.systemCode}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setViewingItem(null)}
+                  className="text-gray-400 hover:text-gray-600 text-xl leading-none"
+                >
+                  &times;
+                </button>
+              </div>
+              <div className="overflow-y-auto px-6 py-4 space-y-3 flex-1 text-sm">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div><p className="text-xs text-gray-500">{t('systemsRegistry.fields.company')}</p><p className="text-gray-900">{viewingItem.company}</p></div>
+                  <div><p className="text-xs text-gray-500">{t('systemsRegistry.fields.systemType')}</p><p className="text-gray-900">{t(`systemsRegistry.systemTypes.${viewingItem.systemType}`, { defaultValue: viewingItem.systemType })}</p></div>
+                  <div><p className="text-xs text-gray-500">{t('systemsRegistry.columns.placement')}</p><p className="text-gray-900">{placementLabel(viewingItem.placement)}</p></div>
+                  <div><p className="text-xs text-gray-500">{t('systemsRegistry.columns.criticality')}</p><p className="text-gray-900">{t(`systemsRegistry.criticality.${viewingItem.criticality}`, { defaultValue: viewingItem.criticality })}</p></div>
+                  <div><p className="text-xs text-gray-500">{t('systemsRegistry.columns.supportOwner')}</p><p className="text-gray-900">{viewingItem.supportOwner || '—'}</p></div>
+                  <div><p className="text-xs text-gray-500">{t('systemsRegistry.columns.supportOwner2')}</p><p className="text-gray-900">{viewingItem.supportOwner2 || '—'}</p></div>
+                  <div><p className="text-xs text-gray-500">{t('systemsRegistry.columns.vendor')}</p><p className="text-gray-900">{viewingItem.vendor || '—'}</p></div>
+                </div>
+                <div><p className="text-xs text-gray-500">{t('systemsRegistry.columns.purpose')}</p><p className="text-gray-900 whitespace-pre-wrap">{viewingItem.purpose || '—'}</p></div>
+                <div className="pt-2 border-t border-gray-100 space-y-3">
+                  {TECH_FIELD_KEYS.map(key => (
+                    viewingItem[key] ? (
+                      <div key={key}>
+                        <p className="text-xs text-gray-500">{t(`systemsRegistry.fields.${key}`)}</p>
+                        <p className="text-gray-900 whitespace-pre-wrap">{viewingItem[key]}</p>
+                      </div>
+                    ) : null
+                  ))}
+                </div>
+              </div>
+              <div className="flex justify-end gap-3 px-6 py-4 border-t border-gray-100 shrink-0 bg-white rounded-b-xl">
+                {canWrite && (
+                  <button
+                    type="button"
+                    onClick={() => { const item = viewingItem; setViewingItem(null); openEdit(item); }}
+                    className="px-4 py-2 text-sm border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50"
+                  >
+                    {t('common.edit')}
+                  </button>
+                )}
+                <button type="button" onClick={() => setViewingItem(null)} className="px-4 py-2 text-sm bg-brand-600 text-white rounded-lg hover:bg-brand-700">
+                  {t('common.close')}
+                </button>
+              </div>
             </div>
           </div>
         </div>

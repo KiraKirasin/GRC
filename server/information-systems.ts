@@ -23,6 +23,7 @@ const STRING_FIELDS = [
   'name',
   'purpose',
   'supportOwner',
+  'supportOwner2',
   'appServers',
   'osContainer',
   'dbServers',
@@ -46,6 +47,7 @@ function serialize(row: {
   name: string;
   purpose: string;
   supportOwner: string;
+  supportOwner2: string;
   appServers: string;
   osContainer: string;
   dbServers: string;
@@ -70,6 +72,7 @@ function serialize(row: {
     name: row.name,
     purpose: row.purpose,
     supportOwner: row.supportOwner,
+    supportOwner2: row.supportOwner2,
     appServers: row.appServers,
     osContainer: row.osContainer,
     dbServers: row.dbServers,
@@ -180,6 +183,7 @@ export function registerInformationSystemRoutes(app: Express, prisma: PrismaClie
           name,
           purpose: data.purpose || '',
           supportOwner: data.supportOwner || '',
+          supportOwner2: data.supportOwner2 || '',
           appServers: data.appServers || '',
           osContainer: data.osContainer || '',
           dbServers: data.dbServers || '',
@@ -256,6 +260,18 @@ export function registerInformationSystemRoutes(app: Express, prisma: PrismaClie
             prisma,
             toEmail: owner.email,
             toName: owner.name,
+            systemName: updated.name,
+            systemId: updated.id,
+          }).catch((err) => console.error('[email] system update assignment failed', err));
+        }
+      }
+      if (data.supportOwner2 !== undefined && data.supportOwner2 !== existing.supportOwner2 && updated.supportOwner2) {
+        const owner2 = await resolveUserEmail(prisma, updated.supportOwner2);
+        if (owner2) {
+          void notifySystemUpdateAssigned({
+            prisma,
+            toEmail: owner2.email,
+            toName: owner2.name,
             systemName: updated.name,
             systemId: updated.id,
           }).catch((err) => console.error('[email] system update assignment failed', err));
