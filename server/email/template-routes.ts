@@ -70,7 +70,11 @@ export function registerEmailTemplateRoutes(app: Express, prisma: PrismaClient) 
       res.json({ sent: true });
     } catch (error) {
       console.error('[email] SMTP test failed:', error);
-      res.status(502).json({ error: 'SMTP relay connection or delivery failed' });
+      const code = String((error as { code?: string })?.code || '').trim();
+      res.status(502).json({
+        error: 'SMTP relay connection or delivery failed',
+        reason: code || (error instanceof Error ? error.message : undefined),
+      });
     }
   });
 

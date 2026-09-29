@@ -146,8 +146,11 @@ export default function IntegrationsPage() {
         method: 'POST',
         body: JSON.stringify({ to: smtpRecipient }),
       });
-      const data = await response.json() as { error?: string };
-      if (!response.ok) throw new Error(data.error || t('integrations.smtpTestFailed'));
+      const data = await response.json() as { error?: string; reason?: string };
+      if (!response.ok) {
+        const message = data.error || t('integrations.smtpTestFailed');
+        throw new Error(data.reason ? `${message} (${data.reason})` : message);
+      }
       setSmtpMessage({ ok: true, text: t('integrations.smtpTestSuccess') });
     } catch (error) {
       setSmtpMessage({
