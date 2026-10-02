@@ -594,7 +594,18 @@ export interface ProjectFinding {
   controlRef?: string;
 }
 
-export type CompanyName = 'NovaPay LLC' | 'Novapay Solutions' | 'Novapay Moldova' | 'NovaPay EU UAB';
+export type CompanyName = string;
+
+export interface Company {
+  id: string;
+  legalName: CompanyName;
+  country: string;
+  city: string;
+  address: string;
+  management: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export const COMPANIES: CompanyName[] = [
   'NovaPay LLC',

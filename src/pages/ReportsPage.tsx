@@ -11,6 +11,13 @@ function csvEscape(value: string | number | undefined) {
   return `"${escaped}"`;
 }
 
+const systemReportFields = [
+  'id', 'systemCode', 'systemType', 'placement', 'company', 'name', 'purpose',
+  'supportOwner', 'supportOwner2', 'appServers', 'osContainer', 'dbServers',
+  'techSpecs', 'datacenter', 'failover', 'security', 'criticality', 'equipment',
+  'info', 'vendor', 'consumers', 'createdAt', 'updatedAt',
+] as const satisfies readonly (keyof InformationSystem)[];
+
 export default function ReportsPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -27,6 +34,9 @@ export default function ReportsPage() {
   const [systemsDeveloper, setSystemsDeveloper] = useState('');
   const [systemsOwner, setSystemsOwner] = useState('');
   const [systemsConsumer, setSystemsConsumer] = useState('');
+  const [systemsQuery, setSystemsQuery] = useState('');
+  const [systemsDateFrom, setSystemsDateFrom] = useState('');
+  const [systemsDateTo, setSystemsDateTo] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -55,11 +65,21 @@ export default function ReportsPage() {
     const byConsumer = consumerQuery
       ? (item: InformationSystem) => item.consumers.toLowerCase().includes(consumerQuery)
       : () => true;
+    const query = systemsQuery.trim().toLocaleLowerCase();
 
     return systems.filter(
-      item => byCompany(item) && byDeveloper(item) && byOwner(item) && byConsumer(item),
+      item => {
+        const createdDate = item.createdAt.slice(0, 10);
+        const byDateFrom = !systemsDateFrom || createdDate >= systemsDateFrom;
+        const byDateTo = !systemsDateTo || createdDate <= systemsDateTo;
+        const byAllFields = !query || systemReportFields.some(field =>
+          String(item[field] ?? '').toLocaleLowerCase().includes(query),
+        );
+        return byCompany(item) && byDeveloper(item) && byOwner(item) && byConsumer(item) &&
+          byDateFrom && byDateTo && byAllFields;
+      },
     );
-  }, [systems, systemsCompany, systemsDeveloper, systemsOwner, systemsConsumer]);
+  }, [systems, systemsCompany, systemsDeveloper, systemsOwner, systemsConsumer, systemsQuery, systemsDateFrom, systemsDateTo]);
 
   const systemCompanies = useMemo(
     () => [...new Set(systems.map(item => item.company).filter(Boolean))].sort(),
@@ -96,28 +116,8 @@ export default function ReportsPage() {
 
   const exportSystemsReport = () => {
     const rows = [
-      [
-        t('reports.systemsReport.columns.systemCode'),
-        t('reports.systemsReport.columns.name'),
-        t('reports.systemsReport.columns.company'),
-        t('reports.systemsReport.columns.vendor'),
-        t('reports.systemsReport.columns.supportOwner'),
-        t('reports.systemsReport.columns.consumers'),
-        t('reports.systemsReport.columns.placement'),
-        t('reports.systemsReport.columns.criticality'),
-        t('reports.systemsReport.columns.purpose'),
-      ],
-      ...filteredSystems.map(item => [
-        item.systemCode,
-        item.name,
-        item.company,
-        item.vendor,
-        item.supportOwner,
-        item.consumers,
-        item.placement,
-        item.criticality,
-        item.purpose,
-      ]),
+      systemReportFields.map(field => t(`reports.systemsReport.columns.${field}`)),
+      ...filteredSystems.map(item => systemReportFields.map(field => String(item[field] ?? ''))),
     ];
 
     const csv = rows.map(row => row.map(value => csvEscape(value)).join(',')).join('\n');
@@ -214,6 +214,31 @@ export default function ReportsPage() {
         ) : (
           <div className="space-y-4">
             <div className="grid md:grid-cols-2 xl:grid-cols-4 gap-3">
+              <input
+                type="search"
+                value={systemsQuery}
+                onChange={e => setSystemsQuery(e.target.value)}
+                placeholder={t('reports.systemsReport.allFieldsPlaceholder')}
+                className="border border-gray-300 rounded-lg px-3 py-2 text-sm"
+              />
+              <label className="text-xs text-gray-600">
+                {t('reports.systemsReport.dateFrom')}
+                <input
+                  type="date"
+                  value={systemsDateFrom}
+                  onChange={e => setSystemsDateFrom(e.target.value)}
+                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                />
+              </label>
+              <label className="text-xs text-gray-600">
+                {t('reports.systemsReport.dateTo')}
+                <input
+                  type="date"
+                  value={systemsDateTo}
+                  onChange={e => setSystemsDateTo(e.target.value)}
+                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                />
+              </label>
               <select
                 value={systemsCompany}
                 onChange={e => setSystemsCompany(e.target.value)}
@@ -258,38 +283,30 @@ export default function ReportsPage() {
               <span>{t('reports.systemsReport.criteriaHint')}</span>
             </div>
 
-            <div className="max-h-72 overflow-y-auto border border-gray-200 rounded-lg">
-              <table className="min-w-full text-sm">
+            <div className="max-h-96 overflow-auto border border-gray-200 rounded-lg">
+              <table className="min-w-max text-sm">
                 <thead className="bg-gray-50 text-left">
                   <tr>
-                    <th className="px-3 py-2">{t('reports.systemsReport.columns.systemCode')}</th>
-                    <th className="px-3 py-2">{t('reports.systemsReport.columns.name')}</th>
-                    <th className="px-3 py-2">{t('reports.systemsReport.columns.company')}</th>
-                    <th className="px-3 py-2">{t('reports.systemsReport.columns.vendor')}</th>
-                    <th className="px-3 py-2">{t('reports.systemsReport.columns.supportOwner')}</th>
-                    <th className="px-3 py-2">{t('reports.systemsReport.columns.consumers')}</th>
-                    <th className="px-3 py-2">{t('reports.systemsReport.columns.placement')}</th>
-                    <th className="px-3 py-2">{t('reports.systemsReport.columns.criticality')}</th>
+                    {systemReportFields.map(field => (
+                      <th key={field} className="px-3 py-2 whitespace-nowrap">{t(`reports.systemsReport.columns.${field}`)}</th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody>
                   {filteredSystems.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="px-3 py-6 text-center text-gray-500">
+                      <td colSpan={systemReportFields.length} className="px-3 py-6 text-center text-gray-500">
                         {t('reports.systemsReport.noRecords')}
                       </td>
                     </tr>
                   ) : (
                     filteredSystems.map(item => (
                       <tr key={item.id} className="border-t border-gray-100">
-                        <td className="px-3 py-2 font-mono text-xs">{item.systemCode}</td>
-                        <td className="px-3 py-2">{item.name}</td>
-                        <td className="px-3 py-2">{item.company}</td>
-                        <td className="px-3 py-2">{item.vendor || '—'}</td>
-                        <td className="px-3 py-2">{item.supportOwner || '—'}</td>
-                        <td className="px-3 py-2">{item.consumers || '—'}</td>
-                        <td className="px-3 py-2">{item.placement || '—'}</td>
-                        <td className="px-3 py-2">{item.criticality || '—'}</td>
+                        {systemReportFields.map(field => (
+                          <td key={field} className={`px-3 py-2 ${field === 'id' || field === 'systemCode' ? 'font-mono text-xs' : ''}`}>
+                            {String(item[field] ?? '') || '—'}
+                          </td>
+                        ))}
                       </tr>
                     ))
                   )}

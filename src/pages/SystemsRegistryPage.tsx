@@ -2,10 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth, usePermission } from '../context/AuthContext';
 import { apiFetch } from '../lib/api';
+import { useCompanyDirectory } from '../context/CompanyContext';
 import { userCanAccessCompany } from '../lib/permissions';
 import AssigneeInput from '../components/AssigneeInput';
 import {
-  COMPANIES,
   IS_PLACEMENTS,
   IS_SYSTEM_TYPES,
   type CompanyName,
@@ -87,12 +87,13 @@ const DEFAULT_VISIBLE_COLUMNS = new Set<RegistryColumn>(REGISTRY_COLUMNS);
 export default function SystemsRegistryPage() {
   const { t } = useTranslation();
   const { user } = useAuth();
+  const { companyNames } = useCompanyDirectory();
   const canRead = usePermission('systems-registry:read');
   const canWrite = usePermission('systems-registry:write');
 
   const allowedCompanies = useMemo(
-    () => COMPANIES.filter(c => userCanAccessCompany(user, c)),
-    [user],
+    () => companyNames.filter(c => userCanAccessCompany(user, c)),
+    [user, companyNames],
   );
 
   const [items, setItems] = useState<InformationSystem[]>([]);
@@ -195,7 +196,7 @@ export default function SystemsRegistryPage() {
   const openEdit = (item: InformationSystem) => {
     setEditingId(item.id);
     setForm({
-      company: (COMPANIES.includes(item.company as CompanyName)
+      company: (companyNames.includes(item.company)
         ? item.company
         : allowedCompanies[0] || 'NovaPay LLC') as CompanyName,
       systemType: (item.systemType || 'app') as IsSystemType,

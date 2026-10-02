@@ -20,6 +20,7 @@ import { backfillMissingSystemCodes } from './is-registry-codes.js';
 import { actsAsControlOwner, userOwnsControl } from './auth/ownership.js';
 import { roleForCompany } from './auth/permissions.js';
 import { registerEmailTemplateRoutes } from './email/template-routes.js';
+import { registerCompanyRoutes } from './companies.js';
 import { setSmtpOverride } from './email/mailer.js';
 
 const PORT = Number(process.env.PORT || 3100);
@@ -44,6 +45,7 @@ app.use(express.json({ limit: '1mb' }));
 app.use(createAuthenticateUnlessPublic(prisma));
 
 registerAuthRoutes(app, prisma);
+registerCompanyRoutes(app, prisma);
 registerAuditRoutes(app, prisma);
 registerEmailTemplateRoutes(app, prisma);
 

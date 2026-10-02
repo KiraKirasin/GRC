@@ -1,7 +1,8 @@
 import { useState, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCompliance } from '../context/ComplianceContext';
-import { COMPANIES, DocumentType, FRAMEWORKS, type CompanyName } from '../types';
+import { useCompanyDirectory } from '../context/CompanyContext';
+import { DocumentType, FRAMEWORKS, type CompanyName } from '../types';
 
 const typeColors: Record<string, string> = {
   procedure: 'bg-blue-100 text-blue-700', standard: 'bg-purple-100 text-purple-700',
@@ -17,6 +18,7 @@ function formatSize(bytes: number) {
 
 export default function DocumentsPage() {
   const { t } = useTranslation();
+  const { companyNames } = useCompanyDirectory();
   const { documents, addDocument, deleteDocument } = useCompliance();
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ company: 'NovaPay LLC' as CompanyName, title: '', type: 'other' as DocumentType, framework: '', status: 'active' as 'active' | 'archived' });
@@ -80,7 +82,7 @@ export default function DocumentsPage() {
           className="px-3 py-2 border border-gray-300 rounded-lg text-sm"
         >
           <option value="">{t('common.all')} — {t('documents.company')}</option>
-          {COMPANIES.map((company) => (
+          {companyNames.map((company) => (
             <option key={company} value={company}>{company}</option>
           ))}
         </select>
@@ -177,7 +179,7 @@ export default function DocumentsPage() {
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">{t('documents.company')}</label>
                   <select value={form.company} onChange={e => setForm({ ...form, company: e.target.value as CompanyName })} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm">
-                    {COMPANIES.map((company) => <option key={company} value={company}>{company}</option>)}
+                    {companyNames.map((company) => <option key={company} value={company}>{company}</option>)}
                   </select>
                 </div>
                 <div><label className="block text-sm font-medium text-gray-700 mb-1">{t('documents.title_')}</label><input type="text" value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm" required /></div>

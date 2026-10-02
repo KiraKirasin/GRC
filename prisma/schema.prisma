@@ -25,6 +25,17 @@ model User {
   revokedTokens RevokedToken[]
 }
 
+model Company {
+  id        String   @id @default(cuid())
+  legalName String   @unique
+  country   String   @default("")
+  city      String   @default("")
+  address   String   @default("")
+  management String  @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
 model EmailTemplate {
   id        String   @id @default(cuid())
   process   String

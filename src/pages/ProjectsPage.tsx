@@ -2,9 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { useProjects } from '../context/ProjectContext';
+import { useCompanyDirectory } from '../context/CompanyContext';
 import { useAuth, usePermission } from '../context/AuthContext';
 import { apiFetch } from '../lib/api';
-import { PROJECT_TYPES, PROJECT_STATUSES, COMPANIES, CompanyName, ProjectType } from '../types';
+import { PROJECT_TYPES, PROJECT_STATUSES, CompanyName, ProjectType } from '../types';
 import { userCanAccessCompany } from '../lib/permissions';
 import AssigneeInput from '../components/AssigneeInput';
 
@@ -27,12 +28,13 @@ export default function ProjectsPage() {
   const navigate = useNavigate();
   const { projects, loading: projectsLoading, error: projectsError, addProject, deleteProject, archiveProject, unarchiveProject, refreshProjects } = useProjects();
   const { user } = useAuth();
+  const { companyNames } = useCompanyDirectory();
   const canWrite = usePermission('projects:write');
   const canDelete = usePermission('projects:delete');
   const canArchive = canWrite || canDelete;
   const allowedCompanies = useMemo(
-    () => COMPANIES.filter(c => userCanAccessCompany(user, c)),
-    [user],
+    () => companyNames.filter(c => userCanAccessCompany(user, c)),
+    [user, companyNames],
   );
   const [listTab, setListTab] = useState<'active' | 'archive'>('active');
   const [search, setSearch] = useState('');

@@ -4,7 +4,8 @@ import { useNavigate } from 'react-router-dom';
 import { useRisks } from '../context/RiskContext';
 import { useCompliance } from '../context/ComplianceContext';
 import { useProjects } from '../context/ProjectContext';
-import { calculateRiskLevel, getRiskLevelLabel, getRiskLevelColor, FRAMEWORKS, COMPANIES } from '../types';
+import { useCompanyDirectory } from '../context/CompanyContext';
+import { calculateRiskLevel, getRiskLevelLabel, getRiskLevelColor, FRAMEWORKS } from '../types';
 
 export default function Dashboard() {
   const { t } = useTranslation();
@@ -12,6 +13,7 @@ export default function Dashboard() {
   const { risks } = useRisks();
   const { tasks, controls, policies, checks } = useCompliance();
   const { projects, companies } = useProjects();
+  const { companyNames } = useCompanyDirectory();
   const [selectedCompany, setSelectedCompany] = useState<string>('');
 
   const completed = tasks.filter(t => t.status === 'completed').length;
@@ -105,7 +107,7 @@ export default function Dashboard() {
           className="px-3 py-2 border border-gray-300 rounded-lg text-sm font-medium bg-white"
         >
           <option value="">{t('common.all')} — {t('projects.company')}</option>
-          {COMPANIES.map(c => <option key={c} value={c}>{c}</option>)}
+          {companyNames.map(c => <option key={c} value={c}>{c}</option>)}
         </select>
       </div>
 

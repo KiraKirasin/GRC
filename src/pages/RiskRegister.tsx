@@ -4,8 +4,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useRisks } from '../context/RiskContext';
 import { useCompliance } from '../context/ComplianceContext';
 import AssigneeInput from '../components/AssigneeInput';
+import { useCompanyDirectory } from '../context/CompanyContext';
 import {
-  COMPANIES,
   CONTROL_FRAMEWORKS,
   EMPTY_RISK_ACCEPTANCE,
   FRAMEWORKS,
@@ -163,6 +163,7 @@ function LikertRow({
 
 export default function RiskRegister() {
   const { t } = useTranslation();
+  const { companyNames } = useCompanyDirectory();
   const navigate = useNavigate();
   const { id: routeId } = useParams<{ id?: string }>();
   const pageMode = Boolean(routeId);
@@ -634,7 +635,7 @@ export default function RiskRegister() {
                     <label className="block text-sm font-medium text-gray-700 mb-1">{t('riskRegister.company')}</label>
                     <select value={form.company} onChange={(e) => setForm({ ...form, company: e.target.value })} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm">
                       <option value="">—</option>
-                      {COMPANIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                      {companyNames.map((c) => <option key={c} value={c}>{c}</option>)}
                     </select>
                   </div>
                   <div>

@@ -4,7 +4,8 @@ import { Link } from 'react-router-dom';
 import { useCompliance } from '../context/ComplianceContext';
 import { useProjects } from '../context/ProjectContext';
 import { useAuth } from '../context/AuthContext';
-import { COMPANIES, CompanyName } from '../types';
+import { useCompanyDirectory } from '../context/CompanyContext';
+import { CompanyName } from '../types';
 import { localeForLang } from '../lib/localizedControl';
 
 const CROSS_COMPANY = '__cross_company__' as const;
@@ -73,6 +74,7 @@ export default function RoadmapPage() {
   const { tasks } = useCompliance();
   const { projects } = useProjects();
   const { canAccessCompany } = useAuth();
+  const { companyNames } = useCompanyDirectory();
   const [selectedCompany, setSelectedCompany] = useState<string>('all');
   const [filterStatus, setFilterStatus] = useState('');
 
@@ -82,8 +84,8 @@ export default function RoadmapPage() {
   );
 
   const accessibleCompanies = useMemo(
-    () => COMPANIES.filter(c => canAccessCompany(c)),
-    [canAccessCompany],
+    () => companyNames.filter(c => canAccessCompany(c)),
+    [canAccessCompany, companyNames],
   );
 
   const roadmapTasks = useMemo(() => {

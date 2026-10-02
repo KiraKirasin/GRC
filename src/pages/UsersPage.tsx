@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiFetch } from '../lib/api';
 import { usePermission } from '../context/AuthContext';
+import { useCompanyDirectory } from '../context/CompanyContext';
 import {
-  COMPANIES,
   ROLE_CAPABILITY_MATRIX,
   USER_ROLES,
   companyNamesFromAccess,
@@ -15,16 +15,16 @@ import {
 
 type FormCompanyRoles = Record<CompanyName, UserRole | ''>;
 
-const emptyCompanyRoles = (): FormCompanyRoles =>
-  Object.fromEntries(COMPANIES.map(c => [c, ''])) as FormCompanyRoles;
+const emptyCompanyRoles = (companies: string[]): FormCompanyRoles =>
+  Object.fromEntries(companies.map(company => [company, ''])) as FormCompanyRoles;
 
-const emptyForm = {
+const emptyForm = (companies: string[]) => ({
   email: '',
   name: '',
   password: '',
-  companyRoles: emptyCompanyRoles(),
+  companyRoles: emptyCompanyRoles(companies),
   active: true,
-};
+});
 
 function capabilityCell(value: boolean | string, t: (k: string) => string) {
   if (value === true) return <span className="text-emerald-600 font-medium">✓</span>;
@@ -34,16 +34,15 @@ function capabilityCell(value: boolean | string, t: (k: string) => string) {
 
 function toAccessMap(roles: FormCompanyRoles): CompanyAccessMap {
   const access: CompanyAccessMap = {};
-  for (const company of COMPANIES) {
-    const role = roles[company];
+  for (const [company, role] of Object.entries(roles)) {
     if (role) access[company] = role;
   }
   return access;
 }
 
-function fromAccessMap(access: CompanyAccessMap | undefined): FormCompanyRoles {
-  const roles = emptyCompanyRoles();
-  for (const company of COMPANIES) {
+function fromAccessMap(access: CompanyAccessMap | undefined, companies: string[]): FormCompanyRoles {
+  const roles = emptyCompanyRoles([...new Set([...companies, ...Object.keys(access || {})])]);
+  for (const company of Object.keys(roles)) {
     const role = access?.[company];
     roles[company] = role || '';
   }
@@ -53,6 +52,7 @@ function fromAccessMap(access: CompanyAccessMap | undefined): FormCompanyRoles {
 export default function UsersPage() {
   const { t } = useTranslation();
   const canManage = usePermission('users:manage');
+  const { companyNames } = useCompanyDirectory();
   const [users, setUsers] = useState<AuthUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -60,7 +60,7 @@ export default function UsersPage() {
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<AuthUser | null>(null);
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState(emptyForm);
+  const [form, setForm] = useState(() => emptyForm(companyNames));
 
   const loadUsers = async () => {
     setLoading(true);
@@ -89,7 +89,7 @@ export default function UsersPage() {
 
   const openCreate = () => {
     setEditing(null);
-    setForm(emptyForm);
+    setForm(emptyForm(companyNames));
     setShowForm(true);
     setError('');
     setSuccess('');
@@ -101,7 +101,7 @@ export default function UsersPage() {
       email: user.email,
       name: user.name,
       password: '',
-      companyRoles: fromAccessMap(user.companies),
+      companyRoles: fromAccessMap(user.companies, companyNames),
       active: user.active,
     });
     setShowForm(true);
@@ -120,7 +120,7 @@ export default function UsersPage() {
     setShowForm(false);
     setEditing(null);
     setError('');
-    setForm(emptyForm);
+    setForm(emptyForm(companyNames));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -368,7 +368,7 @@ export default function UsersPage() {
                   <p className="text-xs text-gray-500 mt-0.5">{t('auth.selectCompanies')}</p>
                 </div>
                 <div className="space-y-2">
-                  {COMPANIES.map(company => (
+                  {Object.keys(form.companyRoles).map(company => (
                     <div
                       key={company}
                       className="flex items-center gap-3 px-2.5 py-2 rounded-lg bg-white border border-gray-100"

@@ -16,7 +16,7 @@ export const COMPANIES = [
   'NovaPay EU UAB',
 ] as const;
 
-export type CompanyName = (typeof COMPANIES)[number];
+export type CompanyName = string;
 
 /** Per-company role assignment. Missing key = no access. */
 export type CompanyAccessMap = Partial<Record<CompanyName, UserRole>>;
@@ -127,7 +127,7 @@ export function isUserRole(value: string): value is UserRole {
 }
 
 export function isCompanyName(value: string): value is CompanyName {
-  return (COMPANIES as readonly string[]).includes(value);
+  return typeof value === 'string' && value.trim().length > 0 && value.length <= 200;
 }
 
 export function roleHasPermission(role: UserRole, permission: Permission): boolean {
@@ -151,7 +151,10 @@ export function primaryRoleFromAccess(access: CompanyAccessMap): UserRole {
 }
 
 export function companyNamesFromAccess(access: CompanyAccessMap): CompanyName[] {
-  return COMPANIES.filter(c => Boolean(access[c]));
+  return Object.entries(access)
+    .filter(([company, role]) => isCompanyName(company) && typeof role === 'string' && isUserRole(role))
+    .map(([company]) => company)
+    .sort((a, b) => a.localeCompare(b));
 }
 
 export function roleForCompany(access: CompanyAccessMap, company: string): UserRole | null {
