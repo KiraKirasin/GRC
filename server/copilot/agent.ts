@@ -1,4 +1,6 @@
 import type { PrismaClient } from '@prisma/client';
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
 
 export type CopilotChatMessage = {
   role: 'user' | 'assistant' | 'system';
@@ -112,12 +114,38 @@ Rules:
 - Do not invent audit evidence that is not in the context.
 - Format with short bullets when listing gaps or steps.`;
 
+type VertexConfig = {
+  project: string;
+  location: string;
+  flashModel: string;
+  proModel: string;
+};
+
 type AzureConfig = {
   endpoint: string;
   apiKey: string;
   deployment: string;
   apiVersion: string;
 };
+
+type ServiceAccountCredentials = {
+  client_email: string;
+  private_key: string;
+  token_uri?: string;
+};
+
+let cachedAccessToken: { value: string; expiresAt: number } | null = null;
+
+function vertexConfig(): VertexConfig | null {
+  const project = process.env.VERTEX_AI_PROJECT || '';
+  if (!project) return null;
+  return {
+    project,
+    location: process.env.VERTEX_AI_LOCATION || 'us-central1',
+    flashModel: process.env.VERTEX_AI_FLASH_MODEL || 'gemini-2.5-flash',
+    proModel: process.env.VERTEX_AI_PRO_MODEL || 'gemini-2.5-pro',
+  };
+}
 
 function azureConfig(): AzureConfig | null {
   const endpoint = (process.env.AZURE_OPENAI_ENDPOINT || '').replace(/\/$/, '');
@@ -133,14 +161,143 @@ function azureConfig(): AzureConfig | null {
 }
 
 export function copilotProviderStatus(): {
-  provider: 'azure_openai' | 'local_fallback';
+  provider: 'vertex_ai' | 'azure_openai' | 'local_fallback';
   configured: boolean;
 } {
+  const vertex = vertexConfig();
   const cfg = azureConfig();
   return {
-    provider: cfg ? 'azure_openai' : 'local_fallback',
-    configured: Boolean(cfg),
+    provider: vertex ? 'vertex_ai' : cfg ? 'azure_openai' : 'local_fallback',
+    configured: Boolean(vertex || cfg),
   };
+}
+
+function encodeBase64Url(value: string | Buffer): string {
+  return Buffer.from(value).toString('base64url');
+}
+
+async function serviceAccountAccessToken(credentialsPath: string): Promise<string> {
+  if (cachedAccessToken && cachedAccessToken.expiresAt > Date.now() + 60_000) {
+    return cachedAccessToken.value;
+  }
+
+  const credentials = JSON.parse(
+    await fs.readFile(credentialsPath, 'utf8'),
+  ) as ServiceAccountCredentials;
+  if (!credentials.client_email || !credentials.private_key) {
+    throw new Error('Vertex AI service account credentials are invalid');
+  }
+
+  const issuedAt = Math.floor(Date.now() / 1000);
+  const header = encodeBase64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claims = encodeBase64Url(
+    JSON.stringify({
+      iss: credentials.client_email,
+      scope: 'https://www.googleapis.com/auth/cloud-platform',
+      aud: credentials.token_uri || 'https://oauth2.googleapis.com/token',
+      iat: issuedAt,
+      exp: issuedAt + 3600,
+    }),
+  );
+  const unsignedToken = `${header}.${claims}`;
+  const signer = crypto.createSign('RSA-SHA256');
+  signer.update(unsignedToken);
+  signer.end();
+  const assertion = `${unsignedToken}.${signer.sign(credentials.private_key, 'base64url')}`;
+  const tokenUrl = credentials.token_uri || 'https://oauth2.googleapis.com/token';
+  const response = await fetch(tokenUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion,
+    }),
+  });
+  if (!response.ok) throw new Error(`Google OAuth token request failed (${response.status})`);
+
+  const tokenData = (await response.json()) as { access_token?: string; expires_in?: number };
+  if (!tokenData.access_token) throw new Error('Google OAuth returned no access token');
+  cachedAccessToken = {
+    value: tokenData.access_token,
+    expiresAt: Date.now() + (tokenData.expires_in || 3600) * 1000,
+  };
+  return tokenData.access_token;
+}
+
+async function metadataAccessToken(): Promise<string> {
+  const response = await fetch(
+    'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token',
+    { headers: { 'Metadata-Flavor': 'Google' }, signal: AbortSignal.timeout(1500) },
+  );
+  if (!response.ok) throw new Error(`Google metadata token request failed (${response.status})`);
+  const tokenData = (await response.json()) as { access_token?: string; expires_in?: number };
+  if (!tokenData.access_token) throw new Error('Google metadata returned no access token');
+  cachedAccessToken = {
+    value: tokenData.access_token,
+    expiresAt: Date.now() + (tokenData.expires_in || 3600) * 1000,
+  };
+  return tokenData.access_token;
+}
+
+async function vertexAccessToken(): Promise<string> {
+  if (cachedAccessToken && cachedAccessToken.expiresAt > Date.now() + 60_000) {
+    return cachedAccessToken.value;
+  }
+  const credentialsPath = process.env.GOOGLE_APPLICATION_CREDENTIALS;
+  if (credentialsPath) return serviceAccountAccessToken(credentialsPath);
+  return metadataAccessToken();
+}
+
+function selectVertexModel(config: VertexConfig, message: string): string {
+  const deepAnalysisTerms = /audit report|аудитн.{0,12}звіт|policy|політик|политик|норматив|стандарт|recommend|рекомендац|невідповід|несоответ|аналіз|анализ|розбери|порівн|сравн|draft|підготуй документ|подготовь документ/i;
+  return deepAnalysisTerms.test(message) ? config.proModel : config.flashModel;
+}
+
+async function callVertexAI(
+  config: VertexConfig,
+  messages: CopilotChatMessage[],
+  userMessage: string,
+): Promise<string> {
+  const model = selectVertexModel(config, userMessage);
+  const url =
+    `https://${config.location}-aiplatform.googleapis.com/v1/projects/${encodeURIComponent(config.project)}` +
+    `/locations/${encodeURIComponent(config.location)}/publishers/google/models/${encodeURIComponent(model)}:generateContent`;
+  const systemInstruction = messages
+    .filter((message) => message.role === 'system')
+    .map((message) => message.content)
+    .join('\n\n');
+  const contents = messages
+    .filter((message) => message.role !== 'system')
+    .map((message) => ({
+      role: message.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: message.content }],
+    }));
+
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${await vertexAccessToken()}`,
+    },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: systemInstruction }] },
+      contents,
+      generationConfig: { temperature: 0.3, maxOutputTokens: 1200 },
+    }),
+  });
+  if (!response.ok) {
+    const body = await response.text().catch(() => '');
+    throw new Error(`Vertex AI error ${response.status}: ${body.slice(0, 400)}`);
+  }
+  const data = (await response.json()) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+  };
+  const content = data.candidates?.[0]?.content?.parts
+    ?.map((part) => part.text || '')
+    .join('')
+    .trim();
+  if (!content) throw new Error('Vertex AI returned an empty response');
+  return content;
 }
 
 async function callAzureOpenAI(
@@ -217,7 +374,7 @@ export function localFallbackReply(userMessage: string, contextJson: string): st
       gapLines.length ? 'Priority gaps:' : 'No open gaps in the current sample.',
       ...gapLines,
       '',
-      'Tip: Configure AZURE_OPENAI_* env vars for full Microsoft Copilot–style reasoning.',
+      'Tip: Configure Vertex AI or Azure OpenAI server credentials for full Copilot reasoning.',
     ].join('\n');
   }
 
@@ -247,7 +404,7 @@ export function localFallbackReply(userMessage: string, contextJson: string): st
         ? related.map((g) => `- ${g.code || '—'} ${g.title} [${g.status}]`)
         : ['- No matching open controls in the current sample.']),
       '',
-      'For deeper answers (SoA drafting, requirement walkthroughs), connect Azure OpenAI.',
+      'For deeper answers (SoA drafting, requirement walkthroughs), connect Vertex AI or Azure OpenAI.',
     ].join('\n');
   }
 
@@ -261,7 +418,7 @@ export function localFallbackReply(userMessage: string, contextJson: string): st
     'Ask about compliance gaps, projects, PCI/ISO/NBU controls, or audit prep.',
     azureConfig()
       ? ''
-      : 'Running in local fallback mode — set AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_API_KEY, and AZURE_OPENAI_DEPLOYMENT for Microsoft Copilot–grade answers.',
+      : 'Running in local fallback mode — configure Vertex AI or Azure OpenAI server credentials for full answers.',
   ]
     .filter(Boolean)
     .join('\n');
@@ -271,7 +428,7 @@ export async function runCopilotAgent(
   prisma: PrismaClient,
   history: CopilotChatMessage[],
   userMessage: string,
-): Promise<{ reply: string; provider: 'azure_openai' | 'local_fallback' }> {
+): Promise<{ reply: string; provider: 'vertex_ai' | 'azure_openai' | 'local_fallback' }> {
   const contextJson = await buildGrcContext(prisma);
   const messages: CopilotChatMessage[] = [
     { role: 'system', content: SYSTEM_PROMPT },
@@ -282,6 +439,12 @@ export async function runCopilotAgent(
     ...history.filter((m) => m.role === 'user' || m.role === 'assistant').slice(-12),
     { role: 'user', content: userMessage },
   ];
+
+  const vertex = vertexConfig();
+  if (vertex) {
+    const reply = await callVertexAI(vertex, messages, userMessage);
+    return { reply, provider: 'vertex_ai' };
+  }
 
   const cfg = azureConfig();
   if (cfg) {

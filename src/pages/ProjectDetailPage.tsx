@@ -98,6 +98,7 @@ export default function ProjectDetailPage() {
     assetEvidence: {} as ControlAssetEvidenceMap,
     mitigation: { ...EMPTY_MITIGATION } as ControlMitigation,
   });
+  const [sharedSystemEvidence, setSharedSystemEvidence] = useState({ files: '', links: '' });
   const [evidenceDbSearch, setEvidenceDbSearch] = useState('');
   const [savingControl, setSavingControl] = useState(false);
   const [uploadingFiles, setUploadingFiles] = useState(false);
@@ -510,6 +511,34 @@ export default function ProjectDetailPage() {
     setNewEvidenceComment('');
   };
 
+  const applySharedSystemEvidence = () => {
+    const files = sharedSystemEvidence.files.split(',').map(value => value.trim()).filter(Boolean);
+    const links = sharedSystemEvidence.links.split(',').map(value => value.trim()).filter(Boolean);
+    if (!files.length && !links.length) return;
+
+    setControlForm(prev => {
+      const systemEvidence = { ...prev.systemEvidence };
+      for (const id of prev.systemIds) {
+        const current = systemEvidence[id] || { evidence: [], evidenceLinks: [] };
+        const addUnique = (existing: string[], incoming: string[]) => {
+          const seen = new Set(existing.map(value => value.toLowerCase()));
+          return [...existing, ...incoming.filter(value => {
+            const key = value.toLowerCase();
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          })];
+        };
+        systemEvidence[id] = {
+          evidence: addUnique(current.evidence, files),
+          evidenceLinks: addUnique(current.evidenceLinks, links),
+        };
+      }
+      return { ...prev, systemEvidence };
+    });
+    setSharedSystemEvidence({ files: '', links: '' });
+  };
+
   const openEditControl = (c: ProjectControl) => {
     setAttachmentError('');
     setEvidenceDbSearch('');
@@ -517,6 +546,7 @@ export default function ProjectDetailPage() {
     setNewEvidenceType('link');
     setNewEvidenceValue('');
     setNewEvidenceComment('');
+    setSharedSystemEvidence({ files: '', links: '' });
     setEditingControl(c);
     const mitigation: ControlMitigation = {
       ...EMPTY_MITIGATION,
@@ -2178,6 +2208,33 @@ export default function ProjectDetailPage() {
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">{t('projects.controlSystems')}</label>
                 <p className="text-xs text-gray-500 mb-1.5">{t('projects.controlSystemsHint')}</p>
+                {controlForm.systemIds.length > 0 && (
+                  <div className="mb-3 rounded-lg border border-gray-200 bg-gray-50 p-3 space-y-2">
+                    <p className="text-xs font-medium text-gray-700">{t('projects.sharedSystemEvidence')}</p>
+                    <input
+                      type="text"
+                      value={sharedSystemEvidence.files}
+                      onChange={e => setSharedSystemEvidence(prev => ({ ...prev, files: e.target.value }))}
+                      placeholder={t('projects.evidenceManualPlaceholder')}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
+                    />
+                    <input
+                      type="text"
+                      value={sharedSystemEvidence.links}
+                      onChange={e => setSharedSystemEvidence(prev => ({ ...prev, links: e.target.value }))}
+                      placeholder="https://..."
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={applySharedSystemEvidence}
+                      disabled={!sharedSystemEvidence.files.trim() && !sharedSystemEvidence.links.trim()}
+                      className="px-3 py-1.5 text-xs font-medium bg-brand-600 text-white rounded hover:bg-brand-700 disabled:opacity-50"
+                    >
+                      {t('projects.applyEvidenceToSelectedSystems', { count: controlForm.systemIds.length })}
+                    </button>
+                  </div>
+                )}
                 {projectSystems.length === 0 ? (
                   <p className="text-xs text-gray-400 italic">{t('projects.controlSystemsNone')}</p>
                 ) : (
@@ -2220,6 +2277,15 @@ export default function ProjectDetailPage() {
                               {s.owner ? <span className="block text-xs text-gray-500">{t('projects.systemOwner')}: {s.owner}</span> : null}
                             </span>
                           </label>
+                          {checked && s.owner && (
+                            <button
+                              type="button"
+                              onClick={() => setControlForm(prev => ({ ...prev, owner: s.owner }))}
+                              className="ml-6 mt-1 text-xs text-brand-700 hover:text-brand-900"
+                            >
+                              {t('projects.useSystemOwner')}
+                            </button>
+                          )}
                           {checked && (
                             <div className="mt-2 ml-6 space-y-2 border-l-2 border-slate-100 pl-3">
                               <div>

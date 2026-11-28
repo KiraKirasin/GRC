@@ -17,7 +17,7 @@ Built for NovaPay with support for **Ukrainian**, **English**, and **Russian** i
 - **Policies & Documents** — policy and document management views
 - **Roadmap** — compliance roadmap planning
 - **Integrations** — integration configuration UI
-- **Copilot** — CISO Copilot (Azure OpenAI / Microsoft 365 Copilot agent package)
+- **Copilot** — CISO Copilot with Vertex AI Gemini (Azure OpenAI fallback / Microsoft 365 Copilot agent package)
 - **Email notifications** — SMTP alerts on new user, control assignment, and approval requests (logs to console when SMTP is unset)
 
 

@@ -14,8 +14,8 @@ export function registerCopilotRoutes(app: Express, prisma: PrismaClient) {
   });
 
   /**
-   * CISO Copilot chat — powered by Azure OpenAI (Microsoft Copilot stack)
-   * when configured; otherwise returns grounded local fallback from GRC DB.
+  * CISO Copilot chat — Vertex AI Gemini when configured, then Azure OpenAI;
+  * otherwise returns a grounded local fallback from the GRC database.
    * Admin-only.
    */
   app.post('/api/copilot/chat', requirePermission('copilot:use'), async (req, res) => {
