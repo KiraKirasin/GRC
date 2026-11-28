@@ -11,7 +11,7 @@ export default function CopilotPage() {
   const { chatMessages, addChatMessage, clearChat } = useCompliance();
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
-  const [provider, setProvider] = useState<'azure_openai' | 'local_fallback' | null>(null);
+  const [provider, setProvider] = useState<'vertex_ai' | 'azure_openai' | 'local_fallback' | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -72,7 +72,9 @@ export default function CopilotPage() {
   };
 
   const providerLabel =
-    provider === 'azure_openai'
+    provider === 'vertex_ai'
+      ? t('copilot.providerVertex')
+      : provider === 'azure_openai'
       ? t('copilot.providerAzure')
       : provider === 'local_fallback'
         ? t('copilot.providerLocal')

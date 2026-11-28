@@ -764,14 +764,15 @@ export default {
   },
   copilot: {
     title: 'CISO Copilot',
-    description: 'ИИ-ассистент по соответствию на базе Microsoft Azure OpenAI / Copilot',
+    description: 'ИИ-ассистент по соответствию на базе Vertex AI Gemini',
     placeholder: 'Задайте вопрос по соответствию…',
     send: 'Отправить',
     clearChat: 'Очистить чат',
     thinking: 'Думаю…',
     error: 'CISO Copilot не смог ответить. Проверьте API и повторите попытку.',
+    providerVertex: 'Подключено к Vertex AI (Gemini Pro / Flash)',
     providerAzure: 'Подключено к Azure OpenAI (стек Microsoft Copilot)',
-    providerLocal: 'Локальный режим на базе GRC — добавьте AZURE_OPENAI_* для полных ответов Copilot',
+    providerLocal: 'Локальный режим на базе GRC — настройте Vertex AI или Azure OpenAI для полных ответов Copilot',
     suggestions: [
       'Какие у нас самые крупные пробелы в соответствии?',
       'Как подготовиться к аудиту ISO 27001?',

@@ -763,14 +763,15 @@ export default {
   },
   copilot: {
     title: 'CISO Copilot',
-    description: 'AI compliance assistant powered by Microsoft Azure OpenAI / Copilot',
+    description: 'AI compliance assistant powered by Vertex AI Gemini',
     placeholder: 'Ask a compliance question...',
     send: 'Send',
     clearChat: 'Clear Chat',
     thinking: 'Thinking…',
     error: 'Copilot could not answer. Check the API and try again.',
+    providerVertex: 'Connected to Vertex AI (Gemini Pro / Flash)',
     providerAzure: 'Connected to Azure OpenAI (Microsoft Copilot stack)',
-    providerLocal: 'Local GRC-grounded mode — add AZURE_OPENAI_* for full Copilot answers',
+    providerLocal: 'Local GRC-grounded mode — configure Vertex AI or Azure OpenAI for full Copilot answers',
     suggestions: [
       'What are our biggest compliance gaps?',
       'How do we prepare for ISO 27001 audit?',
