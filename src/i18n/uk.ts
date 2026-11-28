@@ -808,6 +808,9 @@ export default {
       purpose: 'Опис / призначення',
       supportOwner: 'Відповідальний',
       supportOwner2: 'Відповідальний 2',
+      businessOwnerSystem: 'Бізнес-власник системи',
+      primaryUserType: 'Основний користувач (Внутрішній / Зовнішній)',
+      groupCompany: 'Компанія групи',
       vendor: 'Розробник / виробник',
       placement: 'Розміщення',
       criticality: 'Критичність',
@@ -827,6 +830,10 @@ export default {
       datacenter: 'Датацентр',
       on_prem: 'On-prem',
       hybrid: 'Гібрид',
+    },
+    primaryUserTypes: {
+      internal: 'Внутрішній',
+      external: 'Зовнішній',
     },
     criticality: {
       low: 'Низька',

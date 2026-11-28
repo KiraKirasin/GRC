@@ -883,6 +883,9 @@ export default {
       purpose: 'Опис / назначение',
       supportOwner: 'Ответственный',
       supportOwner2: 'Ответственный 2',
+      businessOwnerSystem: 'Бизнес-владелец системы',
+      primaryUserType: 'Основной пользователь',
+      groupCompany: 'Компания группы',
       vendor: 'Разработчик / производитель',
       placement: 'Размещение',
       criticality: 'Критичность',
@@ -902,6 +905,10 @@ export default {
       datacenter: 'Датацентр',
       on_prem: 'On-prem',
       hybrid: 'Гибрид',
+    },
+    primaryUserTypes: {
+      internal: 'Внутренний',
+      external: 'Внешний',
     },
     criticality: {
       low: 'Низкая',

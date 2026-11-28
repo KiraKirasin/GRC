@@ -882,6 +882,9 @@ export default {
       purpose: 'Purpose / description',
       supportOwner: 'Owner',
       supportOwner2: 'Owner 2',
+      businessOwnerSystem: 'System business owner',
+      primaryUserType: 'Primary user',
+      groupCompany: 'Group company',
       vendor: 'Developer / vendor',
       placement: 'Placement',
       criticality: 'Criticality',
@@ -901,6 +904,10 @@ export default {
       datacenter: 'Datacenter',
       on_prem: 'On-premises',
       hybrid: 'Hybrid',
+    },
+    primaryUserTypes: {
+      internal: 'Internal',
+      external: 'External',
     },
     criticality: {
       low: 'Low',

@@ -546,6 +546,9 @@ export interface InformationSystem {
   purpose: string;
   supportOwner: string;
   supportOwner2: string;
+  businessOwnerSystem: string;
+  primaryUserType: 'internal' | 'external' | string;
+  groupCompany: string;
   appServers: string;
   osContainer: string;
   dbServers: string;

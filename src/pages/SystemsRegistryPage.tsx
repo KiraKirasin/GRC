@@ -21,6 +21,9 @@ const EMPTY_FORM = {
   purpose: '',
   supportOwner: '',
   supportOwner2: '',
+  businessOwnerSystem: '',
+  primaryUserType: '',
+  groupCompany: '',
   vendor: '',
   placement: '' as string,
   criticality: 'medium',
@@ -72,6 +75,9 @@ const REGISTRY_COLUMNS = [
   'name',
   'purpose',
   'supportOwner',
+  'businessOwnerSystem',
+  'primaryUserType',
+  'groupCompany',
   'supportOwner2',
   'vendor',
   'placement',
@@ -105,7 +111,7 @@ export default function SystemsRegistryPage() {
   const [filterType, setFilterType] = useState('');
   const [visibleColumns, setVisibleColumns] = useState<Set<RegistryColumn>>(() => {
     try {
-      const stored = JSON.parse(localStorage.getItem('systems-registry-visible-columns') || 'null');
+      const stored = JSON.parse(localStorage.getItem('systems-registry-visible-columns-v2') || 'null');
       if (Array.isArray(stored)) {
         const valid = stored.filter((column): column is RegistryColumn =>
           REGISTRY_COLUMNS.includes(column as RegistryColumn),
@@ -155,7 +161,7 @@ export default function SystemsRegistryPage() {
   }, [allowedCompanies, form.company]);
 
   useEffect(() => {
-    localStorage.setItem('systems-registry-visible-columns', JSON.stringify([...visibleColumns]));
+    localStorage.setItem('systems-registry-visible-columns-v2', JSON.stringify([...visibleColumns]));
   }, [visibleColumns]);
 
   if (!canRead) {
@@ -174,6 +180,8 @@ export default function SystemsRegistryPage() {
       item.name.toLowerCase().includes(q) ||
       item.purpose.toLowerCase().includes(q) ||
       item.supportOwner.toLowerCase().includes(q) ||
+      item.businessOwnerSystem.toLowerCase().includes(q) ||
+      item.groupCompany.toLowerCase().includes(q) ||
       item.vendor.toLowerCase().includes(q) ||
       item.consumers.toLowerCase().includes(q);
     const mCompany = !filterCompany || item.company === filterCompany;
@@ -205,6 +213,9 @@ export default function SystemsRegistryPage() {
       purpose: item.purpose,
       supportOwner: item.supportOwner,
       supportOwner2: item.supportOwner2,
+      businessOwnerSystem: item.businessOwnerSystem,
+      primaryUserType: item.primaryUserType,
+      groupCompany: item.groupCompany,
       vendor: item.vendor,
       placement: item.placement || '',
       criticality: item.criticality || 'medium',
@@ -405,6 +416,9 @@ export default function SystemsRegistryPage() {
                   {visibleColumns.has('name') && <th className="px-4 py-3 min-w-[10rem]">{t('systemsRegistry.columns.name')}</th>}
                   {visibleColumns.has('purpose') && <th className="px-4 py-3 min-w-[12rem]">{t('systemsRegistry.columns.purpose')}</th>}
                   {visibleColumns.has('supportOwner') && <th className="px-4 py-3 whitespace-nowrap">{t('systemsRegistry.columns.supportOwner')}</th>}
+                  {visibleColumns.has('businessOwnerSystem') && <th className="px-4 py-3 whitespace-nowrap">{t('systemsRegistry.columns.businessOwnerSystem')}</th>}
+                  {visibleColumns.has('primaryUserType') && <th className="px-4 py-3 whitespace-nowrap">{t('systemsRegistry.columns.primaryUserType')}</th>}
+                  {visibleColumns.has('groupCompany') && <th className="px-4 py-3 whitespace-nowrap">{t('systemsRegistry.columns.groupCompany')}</th>}
                   {visibleColumns.has('supportOwner2') && <th className="px-4 py-3 whitespace-nowrap">{t('systemsRegistry.columns.supportOwner2')}</th>}
                   {visibleColumns.has('vendor') && <th className="px-4 py-3 whitespace-nowrap">{t('systemsRegistry.columns.vendor')}</th>}
                   {visibleColumns.has('placement') && <th className="px-4 py-3 whitespace-nowrap">{t('systemsRegistry.columns.placement')}</th>}
@@ -438,6 +452,9 @@ export default function SystemsRegistryPage() {
                       <span className="line-clamp-2" title={item.purpose}>{item.purpose || '—'}</span>
                     </td>}
                     {visibleColumns.has('supportOwner') && <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{item.supportOwner || '—'}</td>}
+                    {visibleColumns.has('businessOwnerSystem') && <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{item.businessOwnerSystem || '—'}</td>}
+                    {visibleColumns.has('primaryUserType') && <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{item.primaryUserType ? t(`systemsRegistry.primaryUserTypes.${item.primaryUserType}`) : '—'}</td>}
+                    {visibleColumns.has('groupCompany') && <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{item.groupCompany || '—'}</td>}
                     {visibleColumns.has('supportOwner2') && <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{item.supportOwner2 || '—'}</td>}
                     {visibleColumns.has('vendor') && <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{item.vendor || '—'}</td>}
                     {visibleColumns.has('placement') && <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{placementLabel(item.placement)}</td>}
@@ -572,6 +589,33 @@ export default function SystemsRegistryPage() {
                       <AssigneeInput value={form.supportOwner} onChange={supportOwner => setForm({ ...form, supportOwner })} />
                     </div>
                     <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">{t('systemsRegistry.columns.businessOwnerSystem')}</label>
+                      <AssigneeInput value={form.businessOwnerSystem} onChange={businessOwnerSystem => setForm({ ...form, businessOwnerSystem })} />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">{t('systemsRegistry.columns.primaryUserType')}</label>
+                      <select
+                        value={form.primaryUserType}
+                        onChange={e => setForm({ ...form, primaryUserType: e.target.value })}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                      >
+                        <option value="">—</option>
+                        <option value="internal">{t('systemsRegistry.primaryUserTypes.internal')}</option>
+                        <option value="external">{t('systemsRegistry.primaryUserTypes.external')}</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">{t('systemsRegistry.columns.groupCompany')}</label>
+                      <select
+                        value={form.groupCompany}
+                        onChange={e => setForm({ ...form, groupCompany: e.target.value })}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                      >
+                        <option value="">—</option>
+                        {companyNames.map(company => <option key={company} value={company}>{company}</option>)}
+                      </select>
+                    </div>
+                    <div>
                       <label className="block text-sm font-medium text-gray-700 mb-1">{t('systemsRegistry.columns.supportOwner2')}</label>
                       <AssigneeInput value={form.supportOwner2} onChange={supportOwner2 => setForm({ ...form, supportOwner2 })} />
                     </div>
@@ -689,6 +733,9 @@ export default function SystemsRegistryPage() {
                   <div><p className="text-xs text-gray-500">{t('systemsRegistry.columns.criticality')}</p><p className="text-gray-900">{t(`systemsRegistry.criticality.${viewingItem.criticality}`, { defaultValue: viewingItem.criticality })}</p></div>
                   <div><p className="text-xs text-gray-500">{t('systemsRegistry.columns.supportOwner')}</p><p className="text-gray-900">{viewingItem.supportOwner || '—'}</p></div>
                   <div><p className="text-xs text-gray-500">{t('systemsRegistry.columns.supportOwner2')}</p><p className="text-gray-900">{viewingItem.supportOwner2 || '—'}</p></div>
+                  <div><p className="text-xs text-gray-500">{t('systemsRegistry.columns.businessOwnerSystem')}</p><p className="text-gray-900">{viewingItem.businessOwnerSystem || '—'}</p></div>
+                  <div><p className="text-xs text-gray-500">{t('systemsRegistry.columns.primaryUserType')}</p><p className="text-gray-900">{viewingItem.primaryUserType ? t(`systemsRegistry.primaryUserTypes.${viewingItem.primaryUserType}`) : '—'}</p></div>
+                  <div><p className="text-xs text-gray-500">{t('systemsRegistry.columns.groupCompany')}</p><p className="text-gray-900">{viewingItem.groupCompany || '—'}</p></div>
                   <div><p className="text-xs text-gray-500">{t('systemsRegistry.columns.vendor')}</p><p className="text-gray-900">{viewingItem.vendor || '—'}</p></div>
                 </div>
                 <div><p className="text-xs text-gray-500">{t('systemsRegistry.columns.purpose')}</p><p className="text-gray-900 whitespace-pre-wrap">{viewingItem.purpose || '—'}</p></div>

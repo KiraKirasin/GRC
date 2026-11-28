@@ -24,6 +24,9 @@ const STRING_FIELDS = [
   'purpose',
   'supportOwner',
   'supportOwner2',
+  'businessOwnerSystem',
+  'primaryUserType',
+  'groupCompany',
   'appServers',
   'osContainer',
   'dbServers',
@@ -48,6 +51,9 @@ function serialize(row: {
   purpose: string;
   supportOwner: string;
   supportOwner2: string;
+  businessOwnerSystem: string;
+  primaryUserType: string;
+  groupCompany: string;
   appServers: string;
   osContainer: string;
   dbServers: string;
@@ -73,6 +79,9 @@ function serialize(row: {
     purpose: row.purpose,
     supportOwner: row.supportOwner,
     supportOwner2: row.supportOwner2,
+    businessOwnerSystem: row.businessOwnerSystem,
+    primaryUserType: row.primaryUserType,
+    groupCompany: row.groupCompany,
     appServers: row.appServers,
     osContainer: row.osContainer,
     dbServers: row.dbServers,
@@ -99,6 +108,9 @@ function pickBody(body: Record<string, unknown>) {
   if (body.systemType !== undefined) data.systemType = normalizeSystemType(String(body.systemType));
   if (body.placement !== undefined) data.placement = normalizePlacement(String(body.placement));
   if (body.systemCode !== undefined) data.systemCode = String(body.systemCode ?? '').trim().toLowerCase();
+  if (data.primaryUserType && !['internal', 'external'].includes(data.primaryUserType)) {
+    data.primaryUserType = '';
+  }
   if (data.criticality && !['low', 'medium', 'high', 'critical'].includes(data.criticality)) {
     data.criticality = 'medium';
   }
@@ -184,6 +196,9 @@ export function registerInformationSystemRoutes(app: Express, prisma: PrismaClie
           purpose: data.purpose || '',
           supportOwner: data.supportOwner || '',
           supportOwner2: data.supportOwner2 || '',
+          businessOwnerSystem: data.businessOwnerSystem || '',
+          primaryUserType: data.primaryUserType || '',
+          groupCompany: data.groupCompany || '',
           appServers: data.appServers || '',
           osContainer: data.osContainer || '',
           dbServers: data.dbServers || '',
