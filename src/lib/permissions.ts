@@ -42,7 +42,8 @@ export const PERMISSIONS = {
   'email-templates:read': ['admin'],
   'email-templates:write': ['admin'],
   'audit:read': ['admin', 'auditor'],
-  'copilot:use': ['admin'],
+  'copilot:use': ['admin', 'auditor', 'approver', 'implementer', 'reviewer', 'control_owner', 'app_manager'],
+  'copilot:admin': ['admin'],
 } as const satisfies Record<string, readonly UserRole[]>;
 
 export type Permission = keyof typeof PERMISSIONS;

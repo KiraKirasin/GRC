@@ -1,6 +1,7 @@
 import type { PrismaClient } from '@prisma/client';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
+import { decryptSecret } from './secrets.js';
 
 export type CopilotChatMessage = {
   role: 'user' | 'assistant' | 'system';
@@ -257,8 +258,10 @@ async function callVertexAI(
   config: VertexConfig,
   messages: CopilotChatMessage[],
   userMessage: string,
+  forcedModel?: string,
+  accessToken?: string,
 ): Promise<string> {
-  const model = selectVertexModel(config, userMessage);
+  const model = forcedModel || selectVertexModel(config, userMessage);
   const url =
     `https://${config.location}-aiplatform.googleapis.com/v1/projects/${encodeURIComponent(config.project)}` +
     `/locations/${encodeURIComponent(config.location)}/publishers/google/models/${encodeURIComponent(model)}:generateContent`;
@@ -277,7 +280,7 @@ async function callVertexAI(
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${await vertexAccessToken()}`,
+      Authorization: `Bearer ${accessToken || await vertexAccessToken()}`,
     },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: systemInstruction }] },
@@ -331,6 +334,22 @@ async function callAzureOpenAI(
   };
   const content = data.choices?.[0]?.message?.content?.trim();
   if (!content) throw new Error('Azure OpenAI returned an empty response');
+  return content;
+}
+
+async function callOpenAI(
+  cfg: { apiKey: string; baseUrl: string; model: string },
+  messages: CopilotChatMessage[],
+): Promise<string> {
+  const res = await fetch(`${cfg.baseUrl.replace(/\/$/, '')}/chat/completions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` },
+    body: JSON.stringify({ model: cfg.model, messages, temperature: 0.3, max_tokens: 1600 }),
+  });
+  if (!res.ok) throw new Error(`OpenAI error ${res.status}: ${(await res.text()).slice(0, 400)}`);
+  const data = await res.json() as { choices?: Array<{ message?: { content?: string } }> };
+  const content = data.choices?.[0]?.message?.content?.trim();
+  if (!content) throw new Error('OpenAI returned an empty response');
   return content;
 }
 
@@ -424,11 +443,43 @@ export function localFallbackReply(userMessage: string, contextJson: string): st
     .join('\n');
 }
 
+export interface CopilotRuntimeConfig {
+  defaultProvider: 'vertex_ai' | 'openai';
+  allowUserSelection: boolean;
+  vertex?: { project: string; location: string; flashModel: string; proModel: string; accessToken?: string };
+  openai?: { apiKey: string; baseUrl: string; model: string };
+}
+
+export async function loadCopilotRuntimeConfig(prisma: PrismaClient): Promise<CopilotRuntimeConfig> {
+  const saved = await prisma.copilotSetting.findUnique({ where: { id: 'default' } }).catch(() => null);
+  const vertex = vertexConfig();
+  return {
+    defaultProvider: saved?.defaultProvider === 'openai' ? 'openai' : 'vertex_ai',
+    allowUserSelection: saved?.allowUserSelection ?? true,
+    vertex: saved?.vertexProject || vertex ? {
+      project: saved?.vertexProject || vertex!.project,
+      location: saved?.vertexLocation || vertex?.location || 'us-central1',
+      flashModel: saved?.vertexFlashModel || vertex?.flashModel || 'gemini-2.5-flash',
+      proModel: saved?.vertexProModel || vertex?.proModel || 'gemini-2.5-pro',
+      accessToken: saved?.vertexAccessToken ? decryptSecret(saved.vertexAccessToken) : undefined,
+    } : undefined,
+    openai: saved?.openaiApiKey || process.env.OPENAI_API_KEY ? {
+      apiKey: saved?.openaiApiKey ? decryptSecret(saved.openaiApiKey) : process.env.OPENAI_API_KEY!,
+      baseUrl: saved?.openaiBaseUrl || process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
+      model: saved?.openaiModel || process.env.OPENAI_MODEL || 'gpt-4o-mini',
+    } : undefined,
+  };
+}
+
+export type CopilotProvider = 'vertex_ai' | 'openai' | 'local_fallback';
+export type CopilotModelChoice = 'auto' | 'vertex_flash' | 'vertex_pro' | 'openai';
+
 export async function runCopilotAgent(
   prisma: PrismaClient,
   history: CopilotChatMessage[],
   userMessage: string,
-): Promise<{ reply: string; provider: 'vertex_ai' | 'azure_openai' | 'local_fallback' }> {
+  modelChoice: CopilotModelChoice = 'auto',
+): Promise<{ reply: string; provider: CopilotProvider; model: string }> {
   const contextJson = await buildGrcContext(prisma);
   const messages: CopilotChatMessage[] = [
     { role: 'system', content: SYSTEM_PROMPT },
@@ -440,20 +491,31 @@ export async function runCopilotAgent(
     { role: 'user', content: userMessage },
   ];
 
-  const vertex = vertexConfig();
-  if (vertex) {
-    const reply = await callVertexAI(vertex, messages, userMessage);
-    return { reply, provider: 'vertex_ai' };
+  const cfg = await loadCopilotRuntimeConfig(prisma);
+  const vertex = cfg.vertex;
+  if (modelChoice === 'openai' && cfg.openai) {
+    const reply = await callOpenAI(cfg.openai, messages);
+    return { reply, provider: 'openai', model: cfg.openai.model };
   }
 
-  const cfg = azureConfig();
-  if (cfg) {
-    const reply = await callAzureOpenAI(cfg, messages);
-    return { reply, provider: 'azure_openai' };
+  if (vertex && (cfg.defaultProvider === 'vertex_ai' || modelChoice === 'vertex_flash' || modelChoice === 'vertex_pro')) {
+    const model = modelChoice === 'vertex_pro'
+      ? vertex.proModel
+      : modelChoice === 'vertex_flash'
+        ? vertex.flashModel
+        : selectVertexModel(vertex, userMessage);
+    const reply = await callVertexAI(vertex, messages, userMessage, model, vertex.accessToken);
+    return { reply, provider: 'vertex_ai', model };
+  }
+
+  if (cfg.defaultProvider === 'openai' && cfg.openai) {
+    const reply = await callOpenAI(cfg.openai, messages);
+    return { reply, provider: 'openai', model: cfg.openai.model };
   }
 
   return {
     reply: localFallbackReply(userMessage, contextJson),
     provider: 'local_fallback',
+    model: 'local_fallback',
   };
 }

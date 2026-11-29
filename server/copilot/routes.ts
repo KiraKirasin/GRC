@@ -3,14 +3,29 @@ import type { PrismaClient } from '@prisma/client';
 import { auditFromRequest } from '../audit.js';
 import { requirePermission } from '../auth/middleware.js';
 import {
-  copilotProviderStatus,
+  loadCopilotRuntimeConfig,
   runCopilotAgent,
   type CopilotChatMessage,
+  type CopilotModelChoice,
 } from './agent.js';
 
 export function registerCopilotRoutes(app: Express, prisma: PrismaClient) {
-  app.get('/api/copilot/status', requirePermission('copilot:use'), (_req, res) => {
-    res.json(copilotProviderStatus());
+  app.get('/api/copilot/status', requirePermission('copilot:use'), async (req, res) => {
+    const cfg = await loadCopilotRuntimeConfig(prisma);
+    const isAdmin = req.user?.role === 'admin';
+    const options = [
+      ...(cfg.vertex ? [
+        { id: 'vertex_flash', label: cfg.vertex.flashModel, provider: 'vertex_ai' },
+        { id: 'vertex_pro', label: cfg.vertex.proModel, provider: 'vertex_ai' },
+      ] : []),
+      ...(isAdmin && cfg.openai ? [{ id: 'openai', label: cfg.openai.model, provider: 'openai' }] : []),
+    ];
+    res.json({
+      provider: cfg.defaultProvider,
+      configured: options.length > 0,
+      allowUserSelection: cfg.allowUserSelection,
+      options,
+    });
   });
 
   /**
@@ -45,7 +60,23 @@ export function registerCopilotRoutes(app: Express, prisma: PrismaClient) {
           content: String(m.content).slice(0, 4000),
         }));
 
-      const { reply, provider } = await runCopilotAgent(prisma, history, message);
+      const cfg = await loadCopilotRuntimeConfig(prisma);
+      const isAdmin = req.user?.role === 'admin';
+      const requested = String(req.body?.model || 'auto') as CopilotModelChoice;
+      const allowed = ['auto', ...(cfg.allowUserSelection ? ['vertex_flash', 'vertex_pro'] : []), ...(isAdmin ? ['openai'] : [])];
+      if (!allowed.includes(requested)) return res.status(400).json({ error: 'Model selection is not allowed' });
+      if (!isAdmin && requested === 'openai') return res.status(403).json({ error: 'OpenAI selection is administrator-only' });
+      if (requested === 'openai' && !cfg.openai) return res.status(400).json({ error: 'OpenAI is not configured' });
+      if ((requested === 'vertex_flash' || requested === 'vertex_pro') && !cfg.vertex) {
+        return res.status(400).json({ error: 'Vertex AI is not configured' });
+      }
+
+      const { reply, provider, model } = await runCopilotAgent(
+        prisma,
+        history,
+        message,
+        !isAdmin && requested === 'auto' ? 'vertex_flash' : requested,
+      );
 
       await auditFromRequest(prisma, req, {
         category: 'data',
@@ -55,14 +86,16 @@ export function registerCopilotRoutes(app: Express, prisma: PrismaClient) {
         summary: `CISO Copilot reply via ${provider}`,
         metadata: {
           provider,
+          model,
           messagePreview: message.slice(0, 120),
         },
       }).catch(() => undefined);
 
       res.json({
         reply,
-        provider,
-        microsoftCopilot: provider === 'azure_openai',
+        provider: isAdmin ? cfg.defaultProvider : 'vertex_ai',
+        model,
+        microsoftCopilot: false,
       });
     } catch (error) {
       console.error(error);

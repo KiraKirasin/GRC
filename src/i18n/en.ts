@@ -340,6 +340,17 @@ export default {
     lastReviewed: 'Last Reviewed',
     noControls: 'No controls yet.',
     statuses: { implemented: 'Implemented', in_progress: 'In Progress', pending: 'Pending', not_applicable: 'N/A' },
+    assessment: {
+      title: 'Control Assessment', description: 'Four independent fields with an automatically calculated overall status.',
+      implementationStatus: 'Control Implementation Status', evidenceStatus: 'Evidence Status',
+      designAssessment: 'Control Design Assessment (D&I)', operatingEffectiveness: 'Operating Effectiveness (OE)',
+      overallStatus: 'Overall Control Status',
+      implementationStatuses: { planned: 'Planned', in_progress: 'In Progress', partially_implemented: 'Partially Implemented', implemented: 'Implemented', not_implemented: 'Not Implemented', not_applicable: 'Not Applicable' },
+      evidenceStatuses: { not_requested: 'Not Requested', evidence_pending: 'Evidence Pending', evidence_submitted: 'Evidence Submitted', under_review: 'Under Review', insufficient_evidence: 'Insufficient Evidence', evidence_validated: 'Evidence Validated', evidence_expired: 'Evidence Expired' },
+      designAssessments: { not_assessed: 'Not Assessed', design_adequate: 'Design Adequate', design_needs_improvement: 'Design Needs Improvement', design_inadequate: 'Design Inadequate' },
+      operatingEffectivenesses: { not_tested: 'Not Tested', testing_in_progress: 'Testing in Progress', effective: 'Effective', partially_effective: 'Partially Effective', ineffective: 'Ineffective', unable_to_conclude: 'Unable to Conclude' },
+      overallStatuses: { planned: 'Planned', in_progress: 'In Progress', evidence_pending: 'Evidence Pending', assessment_pending: 'Assessment Pending', needs_improvement: 'Needs Improvement', ineffective: 'Ineffective', not_implemented: 'Not Implemented', effective: 'Effective', not_applicable: 'Not Applicable' },
+    },
   },
   policies: {
     title: 'Policy Management',
@@ -771,7 +782,13 @@ export default {
     error: 'Copilot could not answer. Check the API and try again.',
     providerVertex: 'Connected to Vertex AI (Gemini Pro / Flash)',
     providerAzure: 'Connected to Azure OpenAI (Microsoft Copilot stack)',
-    providerLocal: 'Local GRC-grounded mode — configure Vertex AI or Azure OpenAI for full Copilot answers',
+    providerOpenAI: 'Connected to OpenAI',
+    model: 'Model', autoModel: 'Automatic (Vertex AI by default)',
+    settingsTitle: 'Copilot AI providers', settingsDescription: 'Only administrators can configure the encrypted OpenAI API key or Vertex AI access token.',
+    defaultProvider: 'Default provider', allowModelSelection: 'Allow users to choose one of the configured models',
+    testConnection: 'Test connection', testSuccess: 'Connection successful.', testFailed: 'Connection test failed.',
+    settingsSaved: 'Copilot settings saved.', settingsSaveFailed: 'Could not save Copilot settings.',
+    vertexTokenHint: 'Access tokens are temporary. For production, a service account / Application Default Credentials is recommended. Keys and tokens are returned only in masked form.',
     suggestions: [
       'What are our biggest compliance gaps?',
       'How do we prepare for ISO 27001 audit?',
@@ -899,6 +916,11 @@ export default {
       mon: 'Monitoring',
       int: 'Integration',
     },
+    applicationTypes: {
+      self_developed: 'Self-developed',
+      third_party_service: '3rd Party service',
+      desktop_solution: 'Desktop solution',
+    },
     placement: {
       cloud: 'Cloud',
       datacenter: 'Datacenter',
@@ -918,6 +940,7 @@ export default {
     fields: {
       company: 'Company',
       systemType: 'System type',
+      applicationType: 'Application type',
       systemCode: 'System ID',
       name: 'System name',
       purpose: 'Purpose',

@@ -21,6 +21,7 @@ import {
 
 const STRING_FIELDS = [
   'name',
+  'applicationType',
   'purpose',
   'supportOwner',
   'supportOwner2',
@@ -45,6 +46,7 @@ function serialize(row: {
   id: string;
   systemCode: string;
   systemType: string;
+  applicationType: string;
   placement: string;
   company: string;
   name: string;
@@ -73,6 +75,7 @@ function serialize(row: {
     id: row.id,
     systemCode: row.systemCode,
     systemType: row.systemType || 'app',
+    applicationType: row.applicationType || '',
     placement: row.placement || '',
     company: row.company,
     name: row.name,
@@ -106,6 +109,12 @@ function pickBody(body: Record<string, unknown>) {
   }
   if (body.company !== undefined) data.company = String(body.company ?? '').trim();
   if (body.systemType !== undefined) data.systemType = normalizeSystemType(String(body.systemType));
+  if (
+    data.applicationType &&
+    !['self_developed', 'third_party_service', 'desktop_solution'].includes(data.applicationType)
+  ) {
+    data.applicationType = '';
+  }
   if (body.placement !== undefined) data.placement = normalizePlacement(String(body.placement));
   if (body.systemCode !== undefined) data.systemCode = String(body.systemCode ?? '').trim().toLowerCase();
   if (data.primaryUserType && !['internal', 'external'].includes(data.primaryUserType)) {
@@ -190,6 +199,7 @@ export function registerInformationSystemRoutes(app: Express, prisma: PrismaClie
         data: {
           systemCode,
           systemType,
+          applicationType: data.applicationType || '',
           placement: data.placement || '',
           company,
           name,

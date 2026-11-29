@@ -251,6 +251,15 @@ export interface GRCTask {
 
 // --- Controls ---
 
+export type {
+  ImplementationStatus, EvidenceStatus, DesignAssessment,
+  OperatingEffectiveness, OverallControlStatus,
+} from '../lib/controlStatus';
+import type {
+  ImplementationStatus, EvidenceStatus, DesignAssessment,
+  OperatingEffectiveness, OverallControlStatus,
+} from '../lib/controlStatus';
+
 export interface ControlAccess {
   email: string;
   role: 'owner' | 'manager' | 'implementer' | 'reviewer' | 'viewer' | 'approver';
@@ -266,6 +275,11 @@ export interface GRCControl {
   framework: string;
   category: string;
   status: ControlStatus;
+  implementationStatus?: ImplementationStatus;
+  evidenceStatus?: EvidenceStatus;
+  designAssessment?: DesignAssessment;
+  operatingEffectiveness?: OperatingEffectiveness;
+  overallStatus?: OverallControlStatus;
   owner: string;
   evidence: string[];
   evidenceLinks: string[];
@@ -532,6 +546,13 @@ export const IS_SYSTEM_TYPES = {
 
 export type IsSystemType = keyof typeof IS_SYSTEM_TYPES;
 
+export const IS_APPLICATION_TYPES = [
+  'self_developed',
+  'third_party_service',
+  'desktop_solution',
+] as const;
+export type IsApplicationType = (typeof IS_APPLICATION_TYPES)[number];
+
 export const IS_PLACEMENTS = ['cloud', 'datacenter', 'on_prem', 'hybrid'] as const;
 export type IsPlacement = (typeof IS_PLACEMENTS)[number];
 
@@ -540,6 +561,7 @@ export interface InformationSystem {
   id: string;
   systemCode: string;
   systemType: IsSystemType | string;
+  applicationType: IsApplicationType | string;
   placement: IsPlacement | string;
   company: string;
   name: string;
@@ -686,6 +708,11 @@ export interface ProjectControl {
   framework: string;
   category: string;
   status: ControlStatus;
+  implementationStatus?: ImplementationStatus;
+  evidenceStatus?: EvidenceStatus;
+  designAssessment?: DesignAssessment;
+  operatingEffectiveness?: OperatingEffectiveness;
+  overallStatus?: OverallControlStatus;
   owner: string;
   evidence: string[];
   evidenceLinks: string[];

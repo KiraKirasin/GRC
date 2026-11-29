@@ -7,8 +7,10 @@ import { userCanAccessCompany } from '../lib/permissions';
 import AssigneeInput from '../components/AssigneeInput';
 import {
   IS_PLACEMENTS,
+  IS_APPLICATION_TYPES,
   IS_SYSTEM_TYPES,
   type CompanyName,
+  type IsApplicationType,
   type InformationSystem,
   type IsSystemType,
 } from '../types';
@@ -16,6 +18,7 @@ import {
 const EMPTY_FORM = {
   company: 'NovaPay LLC' as CompanyName,
   systemType: 'app' as IsSystemType,
+  applicationType: '' as IsApplicationType | '',
   systemCode: '',
   name: '',
   purpose: '',
@@ -84,6 +87,7 @@ const REGISTRY_COLUMNS = [
   'criticality',
   'company',
   'systemType',
+  'applicationType',
 ] as const;
 
 type RegistryColumn = typeof REGISTRY_COLUMNS[number];
@@ -111,7 +115,7 @@ export default function SystemsRegistryPage() {
   const [filterType, setFilterType] = useState('');
   const [visibleColumns, setVisibleColumns] = useState<Set<RegistryColumn>>(() => {
     try {
-      const stored = JSON.parse(localStorage.getItem('systems-registry-visible-columns-v2') || 'null');
+      const stored = JSON.parse(localStorage.getItem('systems-registry-visible-columns-v3') || 'null');
       if (Array.isArray(stored)) {
         const valid = stored.filter((column): column is RegistryColumn =>
           REGISTRY_COLUMNS.includes(column as RegistryColumn),
@@ -161,7 +165,7 @@ export default function SystemsRegistryPage() {
   }, [allowedCompanies, form.company]);
 
   useEffect(() => {
-    localStorage.setItem('systems-registry-visible-columns-v2', JSON.stringify([...visibleColumns]));
+    localStorage.setItem('systems-registry-visible-columns-v3', JSON.stringify([...visibleColumns]));
   }, [visibleColumns]);
 
   if (!canRead) {
@@ -208,6 +212,7 @@ export default function SystemsRegistryPage() {
         ? item.company
         : allowedCompanies[0] || 'NovaPay LLC') as CompanyName,
       systemType: (item.systemType || 'app') as IsSystemType,
+      applicationType: (item.applicationType || '') as IsApplicationType | '',
       systemCode: item.systemCode,
       name: item.name,
       purpose: item.purpose,
@@ -305,6 +310,8 @@ export default function SystemsRegistryPage() {
       ? t('systemsRegistry.fields.company')
       : column === 'systemType'
         ? t('systemsRegistry.fields.systemType')
+        : column === 'applicationType'
+          ? t('systemsRegistry.fields.applicationType')
         : t(`systemsRegistry.columns.${column}`);
 
   return (
@@ -425,6 +432,7 @@ export default function SystemsRegistryPage() {
                   {visibleColumns.has('criticality') && <th className="px-4 py-3 whitespace-nowrap">{t('systemsRegistry.columns.criticality')}</th>}
                   {visibleColumns.has('company') && <th className="px-4 py-3 whitespace-nowrap">{t('systemsRegistry.fields.company')}</th>}
                   {visibleColumns.has('systemType') && <th className="px-4 py-3 whitespace-nowrap">{t('systemsRegistry.fields.systemType')}</th>}
+                  {visibleColumns.has('applicationType') && <th className="px-4 py-3 whitespace-nowrap">{t('systemsRegistry.fields.applicationType')}</th>}
                   {canWrite && <th className="px-4 py-3 whitespace-nowrap">{t('common.actions')}</th>}
                 </tr>
               </thead>
@@ -465,6 +473,7 @@ export default function SystemsRegistryPage() {
                     </td>}
                     {visibleColumns.has('company') && <td className="px-4 py-3 text-xs text-gray-500 whitespace-nowrap">{item.company}</td>}
                     {visibleColumns.has('systemType') && <td className="px-4 py-3 text-xs text-gray-500 whitespace-nowrap">{t(`systemsRegistry.systemTypes.${item.systemType}`, { defaultValue: item.systemType })}</td>}
+                    {visibleColumns.has('applicationType') && <td className="px-4 py-3 text-xs text-gray-500 whitespace-nowrap">{item.applicationType ? t(`systemsRegistry.applicationTypes.${item.applicationType}`) : '—'}</td>}
                     {canWrite && (
                       <td className="px-4 py-3 whitespace-nowrap">
                         <button
@@ -524,6 +533,19 @@ export default function SystemsRegistryPage() {
                       >
                         {(Object.keys(IS_SYSTEM_TYPES) as IsSystemType[]).map(tp => (
                           <option key={tp} value={tp}>{t(`systemsRegistry.systemTypes.${tp}`)} ({tp})</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">{t('systemsRegistry.fields.applicationType')}</label>
+                      <select
+                        value={form.applicationType}
+                        onChange={e => setForm({ ...form, applicationType: e.target.value as IsApplicationType | '' })}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                      >
+                        <option value="">—</option>
+                        {IS_APPLICATION_TYPES.map(type => (
+                          <option key={type} value={type}>{t(`systemsRegistry.applicationTypes.${type}`)}</option>
                         ))}
                       </select>
                     </div>
@@ -729,6 +751,7 @@ export default function SystemsRegistryPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div><p className="text-xs text-gray-500">{t('systemsRegistry.fields.company')}</p><p className="text-gray-900">{viewingItem.company}</p></div>
                   <div><p className="text-xs text-gray-500">{t('systemsRegistry.fields.systemType')}</p><p className="text-gray-900">{t(`systemsRegistry.systemTypes.${viewingItem.systemType}`, { defaultValue: viewingItem.systemType })}</p></div>
+                  <div><p className="text-xs text-gray-500">{t('systemsRegistry.fields.applicationType')}</p><p className="text-gray-900">{viewingItem.applicationType ? t(`systemsRegistry.applicationTypes.${viewingItem.applicationType}`) : '—'}</p></div>
                   <div><p className="text-xs text-gray-500">{t('systemsRegistry.columns.placement')}</p><p className="text-gray-900">{placementLabel(viewingItem.placement)}</p></div>
                   <div><p className="text-xs text-gray-500">{t('systemsRegistry.columns.criticality')}</p><p className="text-gray-900">{t(`systemsRegistry.criticality.${viewingItem.criticality}`, { defaultValue: viewingItem.criticality })}</p></div>
                   <div><p className="text-xs text-gray-500">{t('systemsRegistry.columns.supportOwner')}</p><p className="text-gray-900">{viewingItem.supportOwner || '—'}</p></div>

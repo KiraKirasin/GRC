@@ -29,6 +29,7 @@ import {
   notifyTaskAssigned,
   resolveUserEmail,
 } from './email/notifications.js';
+import { controlAssessmentStatus, normalizeControlAssessment } from './control-status.js';
 
 const UPLOAD_ROOT = path.resolve(
   process.env.UPLOAD_DIR || path.join(process.cwd(), 'uploads', 'projects')
@@ -165,7 +166,7 @@ function normalizeEvidenceNotes(raw: unknown): Record<string, string> {
   return out;
 }
 
-function serializeProjectControl(control: {
+function serializeProjectControl<T extends {
   evidence: string;
   evidenceLinks: string;
   attachments: string;
@@ -176,9 +177,10 @@ function serializeProjectControl(control: {
   assetEvidence?: string;
   systemEvidence?: string;
   evidenceNotes?: string;
-} & Record<string, unknown>) {
+}>(control: T) {
   return {
     ...control,
+    ...controlAssessmentStatus(control),
     evidence: parseJsonArray<string>(control.evidence),
     evidenceLinks: parseJsonArray<string>(control.evidenceLinks),
     attachments: normalizeAttachments(parseJsonArray(control.attachments)),
@@ -416,6 +418,7 @@ export function registerProjectRoutes(app: Express, prisma: PrismaClient) {
           source: c.source,
           accessList: c.accessList,
           lastReviewed: c.lastReviewed,
+          ...normalizeControlAssessment(c as unknown as Record<string, unknown>),
         }));
         await prisma.projectControl.createMany({ data: batch });
       }
@@ -492,6 +495,7 @@ export function registerProjectRoutes(app: Express, prisma: PrismaClient) {
       if (body.tasks !== undefined) data.tasks = JSON.stringify(body.tasks);
       if (body.reviews !== undefined) data.reviews = JSON.stringify(body.reviews);
       if (body.findings !== undefined) data.findings = JSON.stringify(body.findings);
+      Object.assign(data, normalizeControlAssessment({ ...existing, ...body }));
 
       const project = await prisma.project.update({ where: { id: req.params.id }, data });
       const count = await prisma.projectControl.count({ where: { projectId: project.id } });
@@ -838,6 +842,7 @@ export function registerProjectRoutes(app: Express, prisma: PrismaClient) {
               source: c.source,
               accessList: c.accessList,
               lastReviewed: c.lastReviewed,
+              ...normalizeControlAssessment(c as unknown as Record<string, unknown>),
             },
           });
           createdControls.push(serializeProjectControl(row));
@@ -1072,11 +1077,13 @@ export function registerProjectRoutes(app: Express, prisma: PrismaClient) {
         }
         data.systemEvidence = JSON.stringify(filteredEv);
       }
+      Object.assign(data, normalizeControlAssessment({ ...existing, ...body }));
 
       const updated = await prisma.projectControl.update({ where: { id: existing.id }, data });
 
       const fields = [
         'title', 'description', 'organizationDescription', 'framework', 'category', 'status', 'owner',
+        'implementationStatus', 'evidenceStatus', 'designAssessment', 'operatingEffectiveness',
         'controlDesign', 'source', 'lastReviewed', 'controlCode',
         'evidence', 'evidenceLinks', 'attachments', 'evidenceNotes', 'accessList', 'mitigation', 'systemIds', 'systemEvidence', 'assetIds', 'assetEvidence',
       ];

@@ -341,6 +341,17 @@ export default {
     lastReviewed: 'Последняя проверка',
     noControls: 'Контролей пока нет.',
     statuses: { implemented: 'Внедрён', in_progress: 'В работе', pending: 'Ожидает', not_applicable: 'Н/П' },
+    assessment: {
+      title: 'Оценка контроля', description: 'Четыре независимых поля; общий статус рассчитывается автоматически.',
+      implementationStatus: 'Статус внедрения контроля', evidenceStatus: 'Статус доказательств',
+      designAssessment: 'Оценка дизайна контроля (D&I)', operatingEffectiveness: 'Операционная эффективность (OE)',
+      overallStatus: 'Общий статус контроля',
+      implementationStatuses: { planned: 'Запланирован', in_progress: 'В процессе', partially_implemented: 'Частично внедрён', implemented: 'Внедрён', not_implemented: 'Не внедрён', not_applicable: 'Не применяется' },
+      evidenceStatuses: { not_requested: 'Не запрошено', evidence_pending: 'Доказательства ожидаются', evidence_submitted: 'Доказательства получены', under_review: 'На проверке', insufficient_evidence: 'Недостаточно доказательств', evidence_validated: 'Доказательства подтверждены', evidence_expired: 'Доказательства устарели' },
+      designAssessments: { not_assessed: 'Не оценено', design_adequate: 'Дизайн соответствует', design_needs_improvement: 'Требует доработки', design_inadequate: 'Дизайн не соответствует' },
+      operatingEffectivenesses: { not_tested: 'Не тестировался', testing_in_progress: 'Тестирование идёт', effective: 'Контроль эффективен', partially_effective: 'Частично эффективен', ineffective: 'Контроль неэффективен', unable_to_conclude: 'Недостаточно доказательств для вывода' },
+      overallStatuses: { planned: 'Запланирован', in_progress: 'В процессе внедрения', evidence_pending: 'Ожидаются актуальные доказательства', assessment_pending: 'Оценка или тестирование не завершены', needs_improvement: 'Требуется улучшение', ineffective: 'Неэффективен', not_implemented: 'Не внедрён', effective: 'Эффективен', not_applicable: 'Не применяется' },
+    },
   },
   policies: {
     title: 'Управление политиками',
@@ -772,7 +783,13 @@ export default {
     error: 'CISO Copilot не смог ответить. Проверьте API и повторите попытку.',
     providerVertex: 'Подключено к Vertex AI (Gemini Pro / Flash)',
     providerAzure: 'Подключено к Azure OpenAI (стек Microsoft Copilot)',
-    providerLocal: 'Локальный режим на базе GRC — настройте Vertex AI или Azure OpenAI для полных ответов Copilot',
+    providerOpenAI: 'Подключено к OpenAI',
+    model: 'Модель', autoModel: 'Автовыбор (Vertex AI по умолчанию)',
+    settingsTitle: 'AI-провайдеры Copilot', settingsDescription: 'Только администратор может настроить зашифрованный OpenAI API key или Vertex AI access token.',
+    defaultProvider: 'Провайдер по умолчанию', allowModelSelection: 'Разрешить пользователям выбирать одну из настроенных моделей',
+    testConnection: 'Проверить подключение', testSuccess: 'Подключение успешно.', testFailed: 'Не удалось проверить подключение.',
+    settingsSaved: 'Настройки Copilot сохранены.', settingsSaveFailed: 'Не удалось сохранить настройки Copilot.',
+    vertexTokenHint: 'Access token временный. Для production рекомендуется service account / Application Default Credentials. Ключи и токены возвращаются только в замаскированном виде.',
     suggestions: [
       'Какие у нас самые крупные пробелы в соответствии?',
       'Как подготовиться к аудиту ISO 27001?',
@@ -900,6 +917,11 @@ export default {
       mon: 'Мониторинг',
       int: 'Интеграция',
     },
+    applicationTypes: {
+      self_developed: 'Собственная разработка',
+      third_party_service: 'Сервис третьей стороны',
+      desktop_solution: 'Десктопное решение',
+    },
     placement: {
       cloud: 'Облако',
       datacenter: 'Датацентр',
@@ -919,6 +941,7 @@ export default {
     fields: {
       company: 'Компания',
       systemType: 'Тип системы',
+      applicationType: 'Тип приложения',
       systemCode: 'ID системы',
       name: 'Название и имя системы',
       purpose: 'Назначение',

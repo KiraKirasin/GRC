@@ -1,0 +1,1 @@
+ALTER TABLE "InformationSystem" ADD COLUMN "applicationType" TEXT NOT NULL DEFAULT '';

@@ -6,6 +6,7 @@ import { apiFetch } from '../lib/api';
 import { Integration, ConnectorConfig } from '../types';
 import IntegrationConfigurator from '../components/IntegrationConfigurator';
 import LdapDirectoryPanel from '../components/LdapDirectoryPanel';
+import CopilotSettingsPanel from '../components/CopilotSettingsPanel';
 
 const statusColors: Record<string, string> = {
   connected: 'bg-emerald-100 text-emerald-700',
@@ -168,6 +169,10 @@ export default function IntegrationsPage() {
         <h2 className="text-2xl font-bold text-gray-900">{t('integrations.title')}</h2>
         <p className="text-sm text-gray-500 mt-1">{t('integrations.description')}</p>
       </div>
+
+      {canManage && (
+        <CopilotSettingsPanel />
+      )}
 
       {canManage && (
         <section className="mb-6 border border-gray-200 bg-white p-5 rounded-lg">

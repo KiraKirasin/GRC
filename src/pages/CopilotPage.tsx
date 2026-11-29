@@ -11,7 +11,10 @@ export default function CopilotPage() {
   const { chatMessages, addChatMessage, clearChat } = useCompliance();
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
-  const [provider, setProvider] = useState<'vertex_ai' | 'azure_openai' | 'local_fallback' | null>(null);
+  const [provider, setProvider] = useState<'vertex_ai' | 'openai' | 'local_fallback' | null>(null);
+  const [models, setModels] = useState<Array<{ id: string; label: string; provider: string }>>([]);
+  const [selectedModel, setSelectedModel] = useState('auto');
+  const [allowModelSelection, setAllowModelSelection] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -21,6 +24,8 @@ export default function CopilotPage() {
         if (!res.ok) return;
         const data = await res.json();
         setProvider(data.provider);
+        setModels(data.options || []);
+        setAllowModelSelection(Boolean(data.allowUserSelection));
       })
       .catch(() => undefined);
   }, [canUseCopilot]);
@@ -49,7 +54,7 @@ export default function CopilotPage() {
 
       const res = await apiFetch('/api/copilot/chat', {
         method: 'POST',
-        body: JSON.stringify({ message, history }),
+        body: JSON.stringify({ message, history, model: selectedModel }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -74,8 +79,8 @@ export default function CopilotPage() {
   const providerLabel =
     provider === 'vertex_ai'
       ? t('copilot.providerVertex')
-      : provider === 'azure_openai'
-      ? t('copilot.providerAzure')
+      : provider === 'openai'
+      ? t('copilot.providerOpenAI')
       : provider === 'local_fallback'
         ? t('copilot.providerLocal')
         : null;
@@ -175,6 +180,16 @@ export default function CopilotPage() {
           </div>
         </div>
       </div>
+
+      {allowModelSelection && models.length > 0 && (
+        <div className="mb-3 flex items-center justify-end gap-2">
+          <label className="text-sm text-gray-500">{t('copilot.model')}</label>
+          <select value={selectedModel} onChange={e => setSelectedModel(e.target.value)} className="px-3 py-2 border border-gray-300 rounded-lg text-sm">
+            <option value="auto">{t('copilot.autoModel')}</option>
+            {models.map(model => <option key={model.id} value={model.id}>{model.label}</option>)}
+          </select>
+        </div>
+      )}
     </div>
   );
 }
