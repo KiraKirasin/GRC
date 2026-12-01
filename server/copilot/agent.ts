@@ -444,17 +444,18 @@ export function localFallbackReply(userMessage: string, contextJson: string): st
 }
 
 export interface CopilotRuntimeConfig {
-  defaultProvider: 'vertex_ai' | 'openai';
+  defaultProvider: 'vertex_ai' | 'openai' | 'litellm';
   allowUserSelection: boolean;
   vertex?: { project: string; location: string; flashModel: string; proModel: string; accessToken?: string };
   openai?: { apiKey: string; baseUrl: string; model: string };
+  litellm?: { apiKey: string; baseUrl: string; flashModel: string; hydrogenModel: string };
 }
 
 export async function loadCopilotRuntimeConfig(prisma: PrismaClient): Promise<CopilotRuntimeConfig> {
   const saved = await prisma.copilotSetting.findUnique({ where: { id: 'default' } }).catch(() => null);
   const vertex = vertexConfig();
   return {
-    defaultProvider: saved?.defaultProvider === 'openai' ? 'openai' : 'vertex_ai',
+    defaultProvider: saved?.defaultProvider === 'openai' ? 'openai' : saved?.defaultProvider === 'litellm' ? 'litellm' : 'vertex_ai',
     allowUserSelection: saved?.allowUserSelection ?? true,
     vertex: saved?.vertexProject || vertex ? {
       project: saved?.vertexProject || vertex!.project,
@@ -468,11 +469,17 @@ export async function loadCopilotRuntimeConfig(prisma: PrismaClient): Promise<Co
       baseUrl: saved?.openaiBaseUrl || process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
       model: saved?.openaiModel || process.env.OPENAI_MODEL || 'gpt-4o-mini',
     } : undefined,
+    litellm: (saved?.openaiApiKey && process.env.LITELLM_BASE_URL) || process.env.LITELLM_API_KEY ? {
+      apiKey: process.env.LITELLM_API_KEY || (saved?.openaiApiKey ? decryptSecret(saved.openaiApiKey) : ''),
+      baseUrl: process.env.LITELLM_BASE_URL || 'https://litellm.ai.novapay.com',
+      flashModel: process.env.LITELLM_FLASH_MODEL || 'ciso-gemini-3.1-flash-lite',
+      hydrogenModel: process.env.LITELLM_HYDROGEN_MODEL || 'ciso-gemini-4-hydrogen',
+    } : undefined,
   };
 }
 
-export type CopilotProvider = 'vertex_ai' | 'openai' | 'local_fallback';
-export type CopilotModelChoice = 'auto' | 'vertex_flash' | 'vertex_pro' | 'openai';
+export type CopilotProvider = 'vertex_ai' | 'openai' | 'litellm' | 'local_fallback';
+export type CopilotModelChoice = 'auto' | 'vertex_flash' | 'vertex_pro' | 'gemini_flash_lite' | 'gemini_hydrogen' | 'openai';
 
 export async function runCopilotAgent(
   prisma: PrismaClient,
@@ -506,6 +513,22 @@ export async function runCopilotAgent(
         : selectVertexModel(vertex, userMessage);
     const reply = await callVertexAI(vertex, messages, userMessage, model, vertex.accessToken);
     return { reply, provider: 'vertex_ai', model };
+  }
+
+  if (modelChoice === 'gemini_flash_lite' || modelChoice === 'gemini_hydrogen') {
+    const litellm = cfg.litellm;
+    if (!litellm) return {
+      reply: 'LiteLLM is not configured.', provider: 'local_fallback', model: 'local_fallback',
+    };
+    const model = modelChoice === 'gemini_hydrogen' ? litellm.hydrogenModel : litellm.flashModel;
+    const reply = await callOpenAI({ apiKey: litellm.apiKey, baseUrl: litellm.baseUrl, model }, messages);
+    return { reply, provider: 'litellm', model };
+  }
+
+  if (cfg.defaultProvider === 'litellm' && cfg.litellm) {
+    const model = cfg.litellm.flashModel;
+    const reply = await callOpenAI({ apiKey: cfg.litellm.apiKey, baseUrl: cfg.litellm.baseUrl, model }, messages);
+    return { reply, provider: 'litellm', model };
   }
 
   if (cfg.defaultProvider === 'openai' && cfg.openai) {

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { apiFetch } from '../lib/api';
 
 type CopilotConfig = {
-  defaultProvider: 'vertex_ai' | 'openai';
+  defaultProvider: 'vertex_ai' | 'openai' | 'litellm';
   allowUserSelection: boolean;
   vertexProject: string;
   vertexLocation: string;
@@ -70,7 +70,7 @@ export default function CopilotSettingsPanel() {
           <div>
             <label className="block text-sm font-medium mb-1">{t('copilot.defaultProvider')}</label>
             <select value={form.defaultProvider} onChange={e => setForm({ ...form, defaultProvider: e.target.value as CopilotConfig['defaultProvider'] })} className="w-full border rounded-lg px-3 py-2 text-sm">
-              <option value="vertex_ai">Vertex AI (Gemini)</option><option value="openai">OpenAI</option>
+              <option value="vertex_ai">Vertex AI (Gemini)</option><option value="openai">OpenAI</option><option value="litellm">LiteLLM (Gemini EU)</option>
             </select>
           </div>
           <label className="flex items-center gap-2 pt-6 text-sm"><input type="checkbox" checked={form.allowUserSelection} onChange={e => setForm({ ...form, allowUserSelection: e.target.checked })} />{t('copilot.allowModelSelection')}</label>
@@ -86,6 +86,14 @@ export default function CopilotSettingsPanel() {
           <div className="flex justify-between"><b className="text-sm">OpenAI</b><button type="button" onClick={() => void test('openai')} className="text-brand-600 text-xs">{t('copilot.testConnection')}</button></div>
           <input type="password" value={openaiKey} onChange={e => setOpenaiKey(e.target.value)} placeholder={form.openaiApiKeyMasked || 'API key'} className="w-full border rounded px-3 py-2 text-sm" />
           <div className="grid md:grid-cols-2 gap-3"><input value={form.openaiBaseUrl} onChange={e => setForm({ ...form, openaiBaseUrl: e.target.value })} placeholder="Base URL" className="border rounded px-3 py-2 text-sm" /><input value={form.openaiModel} onChange={e => setForm({ ...form, openaiModel: e.target.value })} placeholder="Model" className="border rounded px-3 py-2 text-sm" /></div>
+        </div>
+        <div className="rounded-lg border p-4 space-y-3">
+          <div className="flex justify-between"><b className="text-sm">LiteLLM — Gemini EU</b></div>
+          <input value={String((form as any).litellmBaseUrl || 'https://litellm.ai.novapay.com')} readOnly className="w-full border rounded px-3 py-2 text-sm bg-gray-50" />
+          <div className="grid md:grid-cols-2 gap-3">
+            <input value="gemini-3.1-flash-lite" readOnly className="border rounded px-3 py-2 text-sm bg-gray-50" />
+            <input value="gemini-4-hydrogen" readOnly className="border rounded px-3 py-2 text-sm bg-gray-50" />
+          </div>
         </div>
         {message && <p className={`text-sm ${message.ok ? 'text-emerald-700' : 'text-red-600'}`}>{message.text}</p>}
         <button disabled={busy} className="px-4 py-2 bg-brand-600 text-white rounded-lg text-sm disabled:opacity-50">{t('common.save')}</button>

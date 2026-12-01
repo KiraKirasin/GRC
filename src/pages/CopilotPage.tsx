@@ -11,7 +11,7 @@ export default function CopilotPage() {
   const { chatMessages, addChatMessage, clearChat } = useCompliance();
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
-  const [provider, setProvider] = useState<'vertex_ai' | 'openai' | 'local_fallback' | null>(null);
+  const [provider, setProvider] = useState<'vertex_ai' | 'openai' | 'litellm' | 'local_fallback' | null>(null);
   const [models, setModels] = useState<Array<{ id: string; label: string; provider: string }>>([]);
   const [selectedModel, setSelectedModel] = useState('auto');
   const [allowModelSelection, setAllowModelSelection] = useState(false);
@@ -81,6 +81,8 @@ export default function CopilotPage() {
       ? t('copilot.providerVertex')
       : provider === 'openai'
       ? t('copilot.providerOpenAI')
+      : provider === 'litellm'
+      ? t('copilot.providerLiteLLM')
       : provider === 'local_fallback'
         ? t('copilot.providerLocal')
         : null;

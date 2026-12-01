@@ -36,7 +36,7 @@ export function registerCopilotAdminRoutes(app: Express, prisma: PrismaClient) {
   app.put('/api/admin/copilot/config', requirePermission('copilot:admin'), async (req, res) => {
     const body = req.body || {};
     const existing = await prisma.copilotSetting.findUnique({ where: { id: 'default' } });
-    const provider = body.defaultProvider === 'openai' ? 'openai' : 'vertex_ai';
+    const provider = body.defaultProvider === 'openai' ? 'openai' : body.defaultProvider === 'litellm' ? 'litellm' : 'vertex_ai';
     const vertexToken = String(body.vertexAccessToken || '').trim();
     const openaiKey = String(body.openaiApiKey || '').trim();
 

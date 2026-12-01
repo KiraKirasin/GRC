@@ -709,6 +709,7 @@ export default {
     providerVertex: 'Підключено до Vertex AI (Gemini Pro / Flash)',
     providerAzure: 'Підключено до Azure OpenAI (стек Microsoft Copilot)',
     providerOpenAI: 'Підключено до OpenAI',
+    providerLiteLLM: 'Підключено до LiteLLM (Gemini EU)',
     model: 'Модель', autoModel: 'Автовибір (Vertex AI за замовчуванням)',
     settingsTitle: 'AI-провайдери Copilot',
     settingsDescription: 'Тільки адміністратор може налаштувати зашифрований OpenAI API key або Vertex AI access token.',
