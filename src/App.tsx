@@ -30,6 +30,7 @@ import ResetPasswordPage from './pages/ResetPasswordPage';
 import SystemsRegistryPage from './pages/SystemsRegistryPage';
 import AdminImportPage from './pages/AdminImportPage';
 import EmailTemplatesPage from './pages/EmailTemplatesPage';
+import FirstLoginPasswordPage from './pages/FirstLoginPasswordPage';
 
 function AppProviders() {
   return (
@@ -54,6 +55,7 @@ export default function App() {
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route element={<ProtectedRoute />}>
+            <Route path="/change-password" element={<FirstLoginPasswordPage />} />
             <Route element={<AppProviders />}>
               <Route element={<Layout />}>
                 <Route path="/" element={<Dashboard />} />

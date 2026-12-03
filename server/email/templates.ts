@@ -14,9 +14,9 @@ export type TemplateVars = Record<string, string | number | undefined>;
 
 const defaults: Record<EmailProcess, Record<EmailLocale, { name: string; subject: string; bodyText: string; bodyHtml: string }>> = {
   user_created: {
-    uk: { name: 'Новий користувач', subject: 'Вас додано до NovaPay GRC', bodyText: 'Вітаємо, {{toName}}!\n\nВаш обліковий запис створено в NovaPay GRC.\nEmail: {{toEmail}}\nКомпанії: {{companies}}\n\nУвійти: {{loginUrl}}', bodyHtml: '<p>Вітаємо, <strong>{{toName}}</strong>!</p><p>Ваш обліковий запис створено в NovaPay GRC.</p><p>Email: {{toEmail}}<br>Компанії: {{companies}}</p><p><a href="{{loginUrl}}">Увійти до GRC</a></p>' },
-    en: { name: 'New user welcome', subject: 'You were added to NovaPay GRC', bodyText: 'Hello, {{toName}}!\n\nYour account was created in NovaPay GRC.\nEmail: {{toEmail}}\nCompanies: {{companies}}\n\nSign in: {{loginUrl}}', bodyHtml: '<p>Hello, <strong>{{toName}}</strong>!</p><p>Your account was created in NovaPay GRC.</p><p>Email: {{toEmail}}<br>Companies: {{companies}}</p><p><a href="{{loginUrl}}">Sign in to GRC</a></p>' },
-    ru: { name: 'Приветствие нового пользователя', subject: 'Вас добавили в NovaPay GRC', bodyText: 'Здравствуйте, {{toName}}!\n\nВаш аккаунт создан в NovaPay GRC.\nEmail: {{toEmail}}\nКомпании: {{companies}}\n\nВойти: {{loginUrl}}', bodyHtml: '<p>Здравствуйте, <strong>{{toName}}</strong>!</p><p>Ваш аккаунт создан в NovaPay GRC.</p><p>Email: {{toEmail}}<br>Компании: {{companies}}</p><p><a href="{{loginUrl}}">Войти в GRC</a></p>' },
+    uk: { name: 'Новий користувач', subject: 'Вас додано до NovaPay GRC', bodyText: 'Вітаємо, {{toName}}!\n\nВаш обліковий запис створено в NovaPay GRC.\nEmail: {{toEmail}}\nТимчасовий пароль: {{temporaryPassword}}\nКомпанії: {{companies}}\n\nПісля входу потрібно встановити новий пароль.\nУвійти: {{loginUrl}}', bodyHtml: '<p>Вітаємо, <strong>{{toName}}</strong>!</p><p>Ваш обліковий запис створено в NovaPay GRC.</p><p>Email: {{toEmail}}<br>Тимчасовий пароль: <strong>{{temporaryPassword}}</strong><br>Компанії: {{companies}}</p><p>Після входу потрібно встановити новий пароль.</p><p><a href="{{loginUrl}}">Увійти до GRC</a></p>' },
+    en: { name: 'New user welcome', subject: 'You were added to NovaPay GRC', bodyText: 'Hello, {{toName}}!\n\nYour account was created in NovaPay GRC.\nEmail: {{toEmail}}\nTemporary password: {{temporaryPassword}}\nCompanies: {{companies}}\n\nYou must set a new password after signing in.\nSign in: {{loginUrl}}', bodyHtml: '<p>Hello, <strong>{{toName}}</strong>!</p><p>Your account was created in NovaPay GRC.</p><p>Email: {{toEmail}}<br>Temporary password: <strong>{{temporaryPassword}}</strong><br>Companies: {{companies}}</p><p>You must set a new password after signing in.</p><p><a href="{{loginUrl}}">Sign in to GRC</a></p>' },
+    ru: { name: 'Приветствие нового пользователя', subject: 'Вас добавили в NovaPay GRC', bodyText: 'Здравствуйте, {{toName}}!\n\nВаш аккаунт создан в NovaPay GRC.\nEmail: {{toEmail}}\nВременный пароль: {{temporaryPassword}}\nКомпании: {{companies}}\n\nПосле входа необходимо установить новый пароль.\nВойти: {{loginUrl}}', bodyHtml: '<p>Здравствуйте, <strong>{{toName}}</strong>!</p><p>Ваш аккаунт создан в NovaPay GRC.</p><p>Email: {{toEmail}}<br>Временный пароль: <strong>{{temporaryPassword}}</strong><br>Компании: {{companies}}</p><p>После входа необходимо установить новый пароль.</p><p><a href="{{loginUrl}}">Войти в GRC</a></p>' },
   },
   control_assigned: {
     uk: { name: 'Призначення власника контролю', subject: 'Вам призначено контроль: {{control}}', bodyText: 'Вітаємо, {{toName}}!\n\nВам призначено контроль {{control}} у проєкті {{projectTitle}}.\n\nВідкрити: {{projectUrl}}', bodyHtml: '<p>Вітаємо, <strong>{{toName}}</strong>!</p><p>Вам призначено контроль <strong>{{control}}</strong> у проєкті <strong>{{projectTitle}}</strong>.</p><p><a href="{{projectUrl}}">Відкрити проєкт</a></p>' },
@@ -54,8 +54,21 @@ export async function sendTemplatedMail(
   const fallback = defaults[process][locale] || defaults[process].uk;
   const template = row || fallback;
   const subject = render(template.subject, vars);
-  const text = render(template.bodyText, vars);
-  const html = render(template.bodyHtml || `<pre>${text}</pre>`, vars);
+  let text = render(template.bodyText, vars);
+  let html = render(template.bodyHtml || `<pre>${text}</pre>`, vars);
+  if (process === 'user_created' && vars.temporaryPassword) {
+    const copy = {
+      uk: { password: 'Тимчасовий пароль', notice: 'Після входу потрібно встановити новий пароль.' },
+      en: { password: 'Temporary password', notice: 'You must set a new password after signing in.' },
+      ru: { password: 'Временный пароль', notice: 'После входа необходимо установить новый пароль.' },
+    }[locale];
+    if (!template.bodyText.includes('{{temporaryPassword}}')) {
+      text += `\n\n${copy.password}: ${vars.temporaryPassword}\n${copy.notice}`;
+    }
+    if (!template.bodyHtml.includes('{{temporaryPassword}}')) {
+      html += `<p>${copy.password}: <strong>${String(vars.temporaryPassword)}</strong></p><p>${copy.notice}</p>`;
+    }
+  }
   await sendMail({ to, subject, text, html });
 }
 

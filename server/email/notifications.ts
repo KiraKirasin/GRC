@@ -62,6 +62,7 @@ export async function notifyUserCreated(opts: {
   toName: string;
   role: string;
   companies: string[];
+  temporaryPassword: string;
   createdBy?: string;
 }): Promise<void> {
   const companyList = opts.companies.length ? opts.companies.join(', ') : '—';
@@ -70,6 +71,7 @@ export async function notifyUserCreated(opts: {
     toEmail: opts.toEmail,
     role: opts.role,
     companies: companyList,
+    temporaryPassword: opts.temporaryPassword,
     createdBy: opts.createdBy,
     loginUrl: `${appOrigin()}/login`,
   });

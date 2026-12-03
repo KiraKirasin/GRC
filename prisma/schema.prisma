@@ -17,6 +17,7 @@ model User {
   /** JSON map of company → role, e.g. {"NovaPay LLC":"admin","Novapay Moldova":"auditor"} */
   companies    String   @default("{}")
   active       Boolean  @default(true)
+  mustChangePassword Boolean @default(false)
   /** Bumped on password change / forced logout-all — must match JWT `tv` claim */
   tokenVersion Int      @default(0)
   createdAt    DateTime @default(now())

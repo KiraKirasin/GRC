@@ -6,13 +6,11 @@ import { useCompliance } from '../context/ComplianceContext';
 import { useAuth } from '../context/AuthContext';
 import { actsAsControlOwner, canLinkRegistryToProject, userHasPermission } from '../lib/permissions';
 import { apiFetch } from '../lib/api';
-import { PROJECT_STATUSES, ProjectStatus, ProjectReview, ProjectControl, ControlStatus, ControlAttachment, ControlMitigation, EMPTY_MITIGATION, TaskStatus, TaskPriority, FRAMEWORKS, compareDomainsByStandard, compareControlCodes, type ProjectSystem, type ProjectAsset, type ControlAssetEvidenceMap, type ControlSystemEvidenceMap } from '../types';
+import { PROJECT_STATUSES, ProjectStatus, ProjectReview, ProjectControl, ControlStatus, ControlAttachment, ControlMitigation, ControlMitigationTask, EMPTY_MITIGATION, TaskStatus, TaskPriority, FRAMEWORKS, compareDomainsByStandard, compareControlCodes, type ProjectSystem, type ProjectAsset, type ControlAssetEvidenceMap, type ControlSystemEvidenceMap } from '../types';
 import ProjectSystemsPanel from '../components/ProjectSystemsPanel';
 import AssigneeInput from '../components/AssigneeInput';
 import ProjectAssetsPanel from '../components/ProjectAssetsPanel';
 import { localizedControlText } from '../lib/localizedControl';
-import ControlAssessmentFields from '../components/ControlAssessmentFields';
-import { DEFAULT_CONTROL_ASSESSMENT } from '../lib/controlStatus';
 
 const controlStatusColors: Record<string, string> = {
   implemented: 'bg-emerald-100 text-emerald-700', in_progress: 'bg-blue-100 text-blue-700',
@@ -46,7 +44,7 @@ export default function ProjectDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { projects, loading: projectsLoading, updateProject, updateProjectTask, addProjectTask, addProjectFinding, updateProjectFinding, refreshProjects, deleteProject, archiveProject, unarchiveProject } = useProjects();
-  const { controls, addTask, updateTask } = useCompliance();
+  const { controls, addTask, updateTask, deleteTask } = useCompliance();
   const { user } = useAuth();
   const project = projects.find(p => p.id === id);
   const projectCompany = project?.company;
@@ -92,7 +90,6 @@ export default function ProjectDetailPage() {
   const [addControlError, setAddControlError] = useState('');
   const [controlForm, setControlForm] = useState({
     title: '', description: '', organizationDescription: '', framework: '', category: '', owner: '', lastReviewed: '', status: 'pending' as ControlStatus,
-    ...DEFAULT_CONTROL_ASSESSMENT,
     evidence: [] as string[], evidenceLinks: [] as string[],
     evidenceNotes: {} as Record<string, string>,
     systemIds: [] as string[],
@@ -556,6 +553,21 @@ export default function ProjectDetailPage() {
       ...(c.mitigation || {}),
       enabled: Boolean(c.mitigation?.enabled),
     };
+    const savedMitigationTasks = Array.isArray(c.mitigation?.tasks) ? c.mitigation.tasks : [];
+    mitigation.tasks = savedMitigationTasks.length > 0
+      ? savedMitigationTasks
+      : mitigation.enabled && mitigation.title
+        ? [{
+            taskId: mitigation.taskId,
+            title: mitigation.title,
+            description: mitigation.description,
+            category: mitigation.category,
+            assignee: mitigation.assignee,
+            dueDate: mitigation.dueDate,
+            priority: mitigation.priority,
+            status: mitigation.status,
+          }]
+        : [];
     setControlForm({
       title: c.title,
       description: c.description,
@@ -565,10 +577,6 @@ export default function ProjectDetailPage() {
       owner: c.owner,
       lastReviewed: c.lastReviewed,
       status: c.status,
-      implementationStatus: c.implementationStatus || DEFAULT_CONTROL_ASSESSMENT.implementationStatus,
-      evidenceStatus: c.evidenceStatus || DEFAULT_CONTROL_ASSESSMENT.evidenceStatus,
-      designAssessment: c.designAssessment || DEFAULT_CONTROL_ASSESSMENT.designAssessment,
-      operatingEffectiveness: c.operatingEffectiveness || DEFAULT_CONTROL_ASSESSMENT.operatingEffectiveness,
       evidence: c.evidence || [],
       evidenceLinks: c.evidenceLinks || [],
       evidenceNotes: c.evidenceNotes || {},
@@ -650,27 +658,49 @@ export default function ProjectDetailPage() {
 
   const setMitigationEnabled = (enabled: boolean) => {
     if (!enabled) {
-      setControlForm({
-        ...controlForm,
-        mitigation: { ...controlForm.mitigation, enabled: false },
-      });
+      setControlForm(prev => ({ ...prev, mitigation: { ...prev.mitigation, enabled: false } }));
       return;
     }
     const code = editingControl?.controlCode ? `${editingControl.controlCode} ` : '';
-    setControlForm({
-      ...controlForm,
+    setControlForm(prev => ({
+      ...prev,
       mitigation: {
-        ...controlForm.mitigation,
+        ...prev.mitigation,
         enabled: true,
-        title: controlForm.mitigation.title || `Mitigate: ${code}${controlForm.title}`.trim(),
-        description: controlForm.mitigation.description || controlForm.description || '',
-        category: controlForm.mitigation.category || controlForm.category || '',
-        assignee: controlForm.mitigation.assignee || controlForm.owner || '',
-        dueDate: controlForm.mitigation.dueDate || project?.targetDate || '',
-        priority: controlForm.mitigation.priority || 'medium',
-        status: controlForm.mitigation.status || 'remaining',
+        tasks: prev.mitigation.tasks.length ? prev.mitigation.tasks : [{
+          title: `Mitigate: ${code}${prev.title}`.trim(),
+          description: prev.description,
+          category: prev.category,
+          assignee: prev.owner,
+          dueDate: project?.targetDate || '',
+          priority: 'medium',
+          status: 'remaining',
+        }],
       },
-    });
+    }));
+  };
+
+  const updateMitigationTask = (index: number, patch: Partial<ControlMitigationTask>) => {
+    setControlForm(prev => ({
+      ...prev,
+      mitigation: {
+        ...prev.mitigation,
+        tasks: prev.mitigation.tasks.map((task, taskIndex) => taskIndex === index ? { ...task, ...patch } : task),
+      },
+    }));
+  };
+
+  const addMitigationTask = () => {
+    setControlForm(prev => ({
+      ...prev,
+      mitigation: {
+        ...prev.mitigation,
+        tasks: [...prev.mitigation.tasks, {
+          title: '', description: '', category: prev.category, assignee: prev.owner,
+          dueDate: project?.targetDate || '', priority: 'medium', status: 'remaining',
+        }],
+      },
+    }));
   };
 
   const applyControlUpdate = (updated: ProjectControl) => {
@@ -755,42 +785,88 @@ export default function ProjectDetailPage() {
     if (!editingControl) return;
     setSavingControl(true);
     try {
-      let mitigation: ControlMitigation = { ...controlForm.mitigation };
+      const mitigation: ControlMitigation = { ...controlForm.mitigation };
+      const previousTaskIds = new Set([
+        ...(editingControl.mitigation?.taskIds || []),
+        ...(editingControl.mitigation?.taskId ? [editingControl.mitigation.taskId] : []),
+        ...(editingControl.mitigation?.tasks || []).map(task => task.taskId).filter((taskId): taskId is string => Boolean(taskId)),
+      ]);
+      const createdTaskIds: string[] = [];
+      const taskPayloads: Array<{ task: ControlMitigationTask; taskId: string }> = [];
+
       if (mitigation.enabled) {
-        if (!mitigation.title.trim()) {
-          setAttachmentError(t('projects.mitigationTitleRequired'));
+        if (mitigation.tasks.length === 0 || mitigation.tasks.some(task => !task.title.trim() || !task.assignee.trim() || !task.dueDate)) {
+          setAttachmentError(t('projects.mitigationTasksRequired'));
           setSavingControl(false);
           return;
         }
-        const taskPayload = {
-          title: mitigation.title.trim(),
-          description: mitigation.description,
-          category: mitigation.category,
-          assignee: mitigation.assignee,
-          dueDate: mitigation.dueDate,
-          priority: mitigation.priority,
-          status: mitigation.status,
-          framework: controlForm.framework || project.framework,
-          sourceProjectId: project.id,
-          sourceControlId: editingControl.id,
-          sourceControlCode: editingControl.controlCode || '',
-        };
-        if (mitigation.taskId) {
-          updateTask(mitigation.taskId, taskPayload);
-        } else {
-          const created = addTask(taskPayload);
-          mitigation = { ...mitigation, taskId: created.id };
+        for (const task of mitigation.tasks) {
+          const taskPayload = {
+            title: task.title.trim(),
+            description: task.description,
+            category: task.category,
+            assignee: task.assignee.trim(),
+            dueDate: task.dueDate,
+            priority: task.priority,
+            status: task.status,
+            framework: controlForm.framework || project.framework,
+            sourceProjectId: project.id,
+            sourceControlId: editingControl.id,
+            sourceControlCode: editingControl.controlCode || '',
+          };
+          if (task.taskId) {
+            taskPayloads.push({ task, taskId: task.taskId });
+          } else {
+            const created = addTask(taskPayload);
+            createdTaskIds.push(created.id);
+            taskPayloads.push({ task, taskId: created.id });
+          }
         }
       }
 
+      const nextTasks = mitigation.enabled
+        ? taskPayloads.map(({ task, taskId }) => ({ ...task, taskId }))
+        : [];
+      const nextTaskIds = nextTasks.map(task => task.taskId).filter((taskId): taskId is string => Boolean(taskId));
+      const updatedMitigation: ControlMitigation = {
+        ...mitigation,
+        tasks: nextTasks,
+        taskIds: nextTaskIds,
+        taskId: nextTaskIds[0],
+      };
+
       const res = await apiFetch(`/api/projects/${project.id}/controls/${editingControl.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ ...controlForm, mitigation }),
+        body: JSON.stringify({ ...controlForm, mitigation: updatedMitigation }),
       });
       if (res.ok) {
         const updated = await res.json() as ProjectControl;
+        for (const { task, taskId } of taskPayloads) {
+          if (!createdTaskIds.includes(taskId)) {
+            updateTask(taskId, {
+              title: task.title.trim(),
+              description: task.description,
+              category: task.category,
+              assignee: task.assignee.trim(),
+              dueDate: task.dueDate,
+              priority: task.priority,
+              status: task.status,
+              framework: controlForm.framework || project.framework,
+              sourceProjectId: project.id,
+              sourceControlId: editingControl.id,
+              sourceControlCode: editingControl.controlCode || '',
+            });
+          }
+        }
+        const retainedTaskIds = new Set(nextTaskIds);
+        for (const taskId of previousTaskIds) {
+          if (!retainedTaskIds.has(taskId)) deleteTask(taskId);
+        }
         setProjectControls(prev => prev.map(c => c.id === updated.id ? updated : c));
         setEditingControl(null);
+      } else {
+        for (const taskId of createdTaskIds) deleteTask(taskId);
+        setAttachmentError(t('projects.saveControlFailed'));
       }
     } finally {
       setSavingControl(false);
@@ -1272,47 +1348,111 @@ export default function ProjectDetailPage() {
                         {collapsed ? '▸' : '▾'}
                       </span>
                       <span className="font-semibold text-gray-900">{domainLabel(domain)}</span>
+                      <span className="text-xs text-gray-500 bg-white border border-gray-200 px-2 py-0.5 rounded-full">
+                        {t('projects.domainControls', { count: items.length })}
+                      </span>
                     </button>
                     {!collapsed && (
-                      <div className="p-3 border-t border-gray-200">
+                      <div className="p-3 space-y-2 border-t border-gray-100">
                         {items.map(c => {
                           const hasEvidence = controlHasEvidence(c);
                           return (
-                            <div key={c.id} className="flex items-start justify-between gap-3 p-2 rounded-lg hover:bg-gray-50">
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <span className="font-mono text-xs text-gray-500">{c.controlCode}</span>
-                                  <span className="font-medium text-gray-900 truncate">{controlLabel(c)}</span>
-                                  {!hasEvidence && <span className="text-xs px-2 py-0.5 rounded bg-red-100 text-red-600">{t('database.missingEvidence')}</span>}
+                            <div key={c.id} className="rounded-lg border border-gray-100 p-3">
+                              <div className="flex items-start justify-between gap-3">
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="font-mono text-xs text-gray-500">{c.controlCode}</span>
+                                    <span className="font-medium text-gray-900 truncate">{controlLabel(c)}</span>
+                                    {!hasEvidence && <span className="text-xs px-2 py-0.5 rounded bg-red-100 text-red-600">{t('database.missingEvidence')}</span>}
+                                  </div>
+                                  {(c.systemIds?.length ?? 0) > 0 && (
+                                    <div className="flex flex-wrap gap-1 mt-1">
+                                      {c.systemIds.map((sid) => {
+                                        const sys = projectSystems.find((s) => s.id === sid);
+                                        return sys ? (
+                                          <span key={sid} className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                                            {sys.name}
+                                          </span>
+                                        ) : null;
+                                      })}
+                                    </div>
+                                  )}
+                                  {(c.assetIds?.length ?? 0) > 0 && (
+                                    <div className="flex flex-wrap gap-1 mt-1">
+                                      {c.assetIds.map((aid) => {
+                                        const asset = projectAssets.find((a) => a.id === aid);
+                                        return asset ? (
+                                          <span key={aid} className="text-[10px] px-1.5 py-0.5 rounded bg-violet-100 text-violet-800">
+                                            📦 {asset.name}
+                                          </span>
+                                        ) : null;
+                                      })}
+                                    </div>
+                                  )}
+                                  <p className="text-xs text-gray-400 mt-1">{c.owner || '—'}</p>
                                 </div>
-                                {(c.systemIds?.length ?? 0) > 0 && (
-                                  <div className="flex flex-wrap gap-1 mt-1">
-                                    {c.systemIds.map((sid) => {
-                                      const sys = projectSystems.find((s) => s.id === sid);
-                                      return sys ? (
-                                        <span key={sid} className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
-                                          {sys.name}
-                                        </span>
-                                      ) : null;
-                                    })}
-                                  </div>
+                                {canEditControl && (
+                                <button onClick={() => openEditControl(c)} className="text-xs text-brand-600 font-medium shrink-0">{t('common.edit')}</button>
                                 )}
-                                {(c.assetIds?.length ?? 0) > 0 && (
-                                  <div className="flex flex-wrap gap-1 mt-1">
-                                    {c.assetIds.map((aid) => {
-                                      const asset = projectAssets.find((a) => a.id === aid);
-                                      return asset ? (
-                                        <span key={aid} className="text-[10px] px-1.5 py-0.5 rounded bg-violet-100 text-violet-800">
-                                          📦 {asset.name}
-                                        </span>
-                                      ) : null;
-                                    })}
-                                  </div>
-                                )}
-                                <p className="text-xs text-gray-400 mt-1">{c.owner || '—'}</p>
                               </div>
-                              {canEditControl && (
-                              <button onClick={() => openEditControl(c)} className="text-xs text-brand-600 font-medium shrink-0">{t('common.edit')}</button>
+                              {hasEvidence && (
+                                <div className="mt-2 flex flex-wrap gap-1.5">
+                                  {c.evidence.map((f, i) => (
+                                    <span key={`e-${i}`} className="inline-flex px-2 py-1 bg-blue-50 text-blue-700 rounded text-xs">📄 {f}</span>
+                                  ))}
+                                  {c.evidenceLinks.map((url, i) => (
+                                    <a key={`l-${i}`} href={url} target="_blank" rel="noopener noreferrer" className="inline-flex px-2 py-1 bg-brand-100 text-brand-700 rounded text-xs hover:bg-brand-200">
+                                      🔗 {url.length > 40 ? url.slice(0, 40) + '...' : url}
+                                    </a>
+                                  ))}
+                                  {c.attachments.map(att => (
+                                    att.storedName ? (
+                                      <a key={att.id} href={attachmentUrl(c.id, att)} target="_blank" rel="noopener noreferrer" className="inline-flex px-2 py-1 bg-amber-50 text-amber-800 rounded text-xs hover:bg-amber-100">
+                                        📎 {att.name}
+                                      </a>
+                                    ) : (
+                                      <span key={att.id} className="inline-flex px-2 py-1 bg-amber-50 text-amber-800 rounded text-xs">📎 {att.name}</span>
+                                    )
+                                  ))}
+                                  {c.systemIds?.flatMap((sid) => {
+                                    const system = projectSystems.find((s) => s.id === sid);
+                                    const ev = c.systemEvidence?.[sid];
+                                    if (!system || !ev) return [];
+                                    return [
+                                      ...ev.evidence.map((file, i) => (
+                                        <span key={`system-ev-${sid}-${i}`} className="inline-flex px-2 py-1 bg-slate-100 text-slate-800 rounded text-xs">
+                                          🖥️ {system.name}: 📄 {file}
+                                        </span>
+                                      )),
+                                      ...ev.evidenceLinks.map((url, i) => (
+                                        <a key={`system-link-${sid}-${i}`} href={url} target="_blank" rel="noopener noreferrer" className="inline-flex px-2 py-1 bg-slate-200 text-slate-800 rounded text-xs hover:bg-slate-300">
+                                          🖥️ {system.name}: 🔗 {url.length > 30 ? `${url.slice(0, 30)}...` : url}
+                                        </a>
+                                      )),
+                                    ];
+                                  })}
+                                  {c.assetIds?.map((aid) => {
+                                    const asset = projectAssets.find((a) => a.id === aid);
+                                    const ev = c.assetEvidence?.[aid];
+                                    if (!asset || !ev) return null;
+                                    const hasAssetEv = ev.evidence.length > 0 || ev.evidenceLinks.length > 0;
+                                    if (!hasAssetEv) return null;
+                                    return (
+                                      <span key={`asset-ev-${aid}`} className="inline-flex flex-wrap gap-1 items-center">
+                                        {ev.evidence.map((f, i) => (
+                                          <span key={`ae-${aid}-${i}`} className="inline-flex px-2 py-1 bg-violet-50 text-violet-800 rounded text-xs">
+                                            📦 {asset.name}: 📄 {f}
+                                          </span>
+                                        ))}
+                                        {ev.evidenceLinks.map((url, i) => (
+                                          <a key={`al-${aid}-${i}`} href={url} target="_blank" rel="noopener noreferrer" className="inline-flex px-2 py-1 bg-violet-100 text-violet-800 rounded text-xs hover:bg-violet-200">
+                                            📦 {asset.name}: 🔗 {url.length > 30 ? url.slice(0, 30) + '...' : url}
+                                          </a>
+                                        ))}
+                                      </span>
+                                    );
+                                  })}
+                                </div>
                               )}
                             </div>
                           );
@@ -1603,7 +1743,7 @@ export default function ProjectDetailPage() {
                               type="checkbox"
                               checked={items.includes(c.title)}
                               onChange={() => handleToggleControl(c.title)}
-                              className="rounded border-gray-300 text-brand-600 focus:ring-brand-500"
+                              className="rounded border-gray-300 shrink-0"
                             />
                             <span className="truncate">{controlLabel(c)}</span>
                           </label>
@@ -2148,20 +2288,558 @@ export default function ProjectDetailPage() {
                 </select>
               </div>
 
-              <ControlAssessmentFields
-                value={controlForm}
-                onChange={assessment => setControlForm(prev => ({ ...prev, ...assessment }))
-                }
-              />
-            </form>
-            <div className="px-6 pb-4">
-              <div className="flex justify-end gap-3">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">{t('projects.controlSystems')}</label>
+                <p className="text-xs text-gray-500 mb-1.5">{t('projects.controlSystemsHint')}</p>
+                {controlForm.systemIds.length > 0 && (
+                  <div className="mb-3 rounded-lg border border-gray-200 bg-gray-50 p-3 space-y-2">
+                    <p className="text-xs font-medium text-gray-700">{t('projects.sharedSystemEvidence')}</p>
+                    <input
+                      type="text"
+                      value={sharedSystemEvidence.files}
+                      onChange={e => setSharedSystemEvidence(prev => ({ ...prev, files: e.target.value }))}
+                      placeholder={t('projects.evidenceManualPlaceholder')}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
+                    />
+                    <input
+                      type="text"
+                      value={sharedSystemEvidence.links}
+                      onChange={e => setSharedSystemEvidence(prev => ({ ...prev, links: e.target.value }))}
+                      placeholder="https://..."
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={applySharedSystemEvidence}
+                      disabled={!sharedSystemEvidence.files.trim() && !sharedSystemEvidence.links.trim()}
+                      className="px-3 py-1.5 text-xs font-medium bg-brand-600 text-white rounded hover:bg-brand-700 disabled:opacity-50"
+                    >
+                      {t('projects.applyEvidenceToSelectedSystems', { count: controlForm.systemIds.length })}
+                    </button>
+                  </div>
+                )}
+                {projectSystems.length === 0 ? (
+                  <p className="text-xs text-gray-400 italic">{t('projects.controlSystemsNone')}</p>
+                ) : (
+                  <div className="max-h-56 overflow-y-auto border border-gray-200 rounded-lg p-2 space-y-3">
+                    {projectSystems.map((s) => {
+                      const checked = controlForm.systemIds.includes(s.id);
+                      const systemEv = controlForm.systemEvidence[s.id] || { evidence: [], evidenceLinks: [] };
+                      return (
+                        <div key={s.id}>
+                          <label className="flex items-start gap-2 text-sm cursor-pointer hover:bg-gray-50 px-1 py-0.5 rounded">
+                            <input
+                              type="checkbox"
+                              className="mt-0.5 rounded border-gray-300"
+                              checked={checked}
+                              onChange={() => {
+                                setControlForm((prev) => {
+                                  const systemIds = checked
+                                    ? prev.systemIds.filter((sid) => sid !== s.id)
+                                    : [...prev.systemIds, s.id];
+                                  const systemEvidence = { ...prev.systemEvidence };
+                                  if (checked) delete systemEvidence[s.id];
+                                  else systemEvidence[s.id] = systemEvidence[s.id] || { evidence: [], evidenceLinks: [] };
+                                  return {
+                                    ...prev,
+                                    systemIds,
+                                    systemEvidence,
+                                    owner: !checked && !prev.owner.trim() && s.owner ? s.owner : prev.owner,
+                                  };
+                                });
+                              }}
+                            />
+                            <span>
+                              <span className="font-medium text-gray-900">{s.name}</span>
+                              {s.registrySystemId ? (
+                                <span className="ml-1.5 text-[10px] font-medium px-1 py-0.5 rounded bg-brand-50 text-brand-700">
+                                  {t('projects.fromRegistryBadge')}
+                                </span>
+                              ) : null}
+                              {s.purpose ? <span className="text-gray-500"> — {s.purpose}</span> : null}
+                              {s.owner ? <span className="block text-xs text-gray-500">{t('projects.systemOwner')}: {s.owner}</span> : null}
+                            </span>
+                          </label>
+                          {checked && s.owner && (
+                            <button
+                              type="button"
+                              onClick={() => setControlForm(prev => ({ ...prev, owner: s.owner }))}
+                              className="ml-6 mt-1 text-xs text-brand-700 hover:text-brand-900"
+                            >
+                              {t('projects.useSystemOwner')}
+                            </button>
+                          )}
+                          {checked && (
+                            <div className="mt-2 ml-6 space-y-2 border-l-2 border-slate-100 pl-3">
+                              <div>
+                                <label className="block text-xs font-medium text-gray-600 mb-1">{t('projects.systemEvidenceFiles', { name: s.name })}</label>
+                                <input
+                                  type="text"
+                                  value={systemEv.evidence.join(', ')}
+                                  onChange={(e) => {
+                                    const evidence = e.target.value.split(',').map((value) => value.trim()).filter(Boolean);
+                                    setControlForm((prev) => ({ ...prev, systemEvidence: { ...prev.systemEvidence, [s.id]: { ...systemEv, evidence } } }));
+                                  }}
+                                  placeholder={t('projects.evidenceManualPlaceholder')}
+                                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-xs font-medium text-gray-600 mb-1">{t('projects.systemEvidenceLinks', { name: s.name })}</label>
+                                <input
+                                  type="text"
+                                  value={systemEv.evidenceLinks.join(', ')}
+                                  onChange={(e) => {
+                                    const evidenceLinks = e.target.value.split(',').map((value) => value.trim()).filter(Boolean);
+                                    setControlForm((prev) => ({ ...prev, systemEvidence: { ...prev.systemEvidence, [s.id]: { ...systemEv, evidenceLinks } } }));
+                                  }}
+                                  placeholder="https://..."
+                                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">{t('projects.controlAssets')}</label>
+                <p className="text-xs text-gray-500 mb-1.5">{t('projects.controlAssetsHint')}</p>
+                {projectAssets.length === 0 ? (
+                  <p className="text-xs text-gray-400 italic">{t('projects.controlAssetsNone')}</p>
+                ) : (
+                  <div className="space-y-3">
+                    {projectAssets.map((a) => {
+                      const checked = controlForm.assetIds.includes(a.id);
+                      const assetEv = controlForm.assetEvidence[a.id] || { evidence: [], evidenceLinks: [] };
+                      return (
+                        <div key={a.id} className="border border-gray-200 rounded-lg p-2">
+                          <label className="flex items-start gap-2 text-sm cursor-pointer hover:bg-gray-50 px-1 py-0.5 rounded">
+                            <input
+                              type="checkbox"
+                              className="mt-0.5 rounded border-gray-300"
+                              checked={checked}
+                              onChange={() => {
+                                setControlForm((prev) => {
+                                  const nextIds = checked
+                                    ? prev.assetIds.filter((id) => id !== a.id)
+                                    : [...prev.assetIds, a.id];
+                                  const nextEv = { ...prev.assetEvidence };
+                                  if (checked) delete nextEv[a.id];
+                                  else nextEv[a.id] = nextEv[a.id] || { evidence: [], evidenceLinks: [] };
+                                  return {
+                                    ...prev,
+                                    assetIds: nextIds,
+                                    assetEvidence: nextEv,
+                                    owner: !checked && !prev.owner.trim() && a.supportOwner ? a.supportOwner : prev.owner,
+                                  };
+                                });
+                              }}
+                            />
+                            <span>
+                              <span className="font-medium text-gray-900">{a.name}</span>
+                              {a.registrySystemId ? (
+                                <span className="ml-1.5 text-[10px] font-medium px-1 py-0.5 rounded bg-brand-50 text-brand-700">
+                                  {t('projects.fromRegistryBadge')}
+                                </span>
+                              ) : null}
+                              {a.purpose ? <span className="text-gray-500"> — {a.purpose}</span> : null}
+                              {a.supportOwner ? <span className="block text-xs text-gray-500">{t('projects.systemOwner')}: {a.supportOwner}</span> : null}
+                            </span>
+                          </label>
+                          {checked && (
+                            <div className="mt-2 ml-6 space-y-2">
+                              <div>
+                                <label className="block text-xs font-medium text-gray-600 mb-1">
+                                  {t('projects.assetEvidenceFiles', { name: a.name })}
+                                </label>
+                                <input
+                                  type="text"
+                                  value={assetEv.evidence.join(', ')}
+                                  onChange={(e) => {
+                                    const evidence = e.target.value.split(',').map((s) => s.trim()).filter(Boolean);
+                                    setControlForm((prev) => ({
+                                      ...prev,
+                                      assetEvidence: {
+                                        ...prev.assetEvidence,
+                                        [a.id]: { ...assetEv, evidence },
+                                      },
+                                    }));
+                                  }}
+                                  placeholder={t('projects.evidenceManualPlaceholder')}
+                                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-xs font-medium text-gray-600 mb-1">
+                                  {t('projects.assetEvidenceLinks', { name: a.name })}
+                                </label>
+                                <input
+                                  type="text"
+                                  value={assetEv.evidenceLinks.join(', ')}
+                                  onChange={(e) => {
+                                    const evidenceLinks = e.target.value.split(',').map((s) => s.trim()).filter(Boolean);
+                                    setControlForm((prev) => ({
+                                      ...prev,
+                                      assetEvidence: {
+                                        ...prev.assetEvidence,
+                                        [a.id]: { ...assetEv, evidenceLinks },
+                                      },
+                                    }));
+                                  }}
+                                  placeholder="https://..."
+                                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 space-y-3">
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={controlForm.mitigation.enabled}
+                    onChange={e => setMitigationEnabled(e.target.checked)}
+                    className="mt-1 rounded border-gray-300"
+                  />
+                  <span>
+                    <span className="block text-sm font-semibold text-gray-900">{t('projects.mitigationAction')}</span>
+                    <span className="block text-xs text-gray-500 mt-0.5">{t('projects.mitigationHint')}</span>
+                  </span>
+                </label>
+                {controlForm.mitigation.enabled && (
+                  <div className="space-y-3 pt-1">
+                    {controlForm.mitigation.tasks.map((task, index) => (
+                      <div key={task.taskId || `draft-${index}`} className="rounded-lg border border-amber-200 bg-white p-3 space-y-3">
+                        <div className="flex items-center justify-between gap-3">
+                          <h4 className="text-sm font-medium text-gray-800">{t('projects.mitigationTaskNumber', { number: index + 1 })}</h4>
+                          <button
+                            type="button"
+                            onClick={() => setControlForm(prev => ({
+                              ...prev,
+                              mitigation: { ...prev.mitigation, tasks: prev.mitigation.tasks.filter((_, taskIndex) => taskIndex !== index) },
+                            }))}
+                            className="text-xs text-red-600 hover:text-red-800"
+                          >
+                            {t('common.delete')}
+                          </button>
+                        </div>
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 mb-1">{t('tasks.title_')}</label>
+                          <input
+                            type="text"
+                            value={task.title}
+                            onChange={e => updateMitigationTask(index, { title: e.target.value })}
+                            className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 mb-1">{t('common.description')}</label>
+                          <textarea
+                            value={task.description}
+                            onChange={e => updateMitigationTask(index, { description: e.target.value })}
+                            className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                            rows={2}
+                          />
+                        </div>
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-sm font-medium text-gray-700 mb-1">{t('tasks.assignee')}</label>
+                            <AssigneeInput
+                              value={task.assignee}
+                              onChange={assignee => updateMitigationTask(index, { assignee })}
+                              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-sm font-medium text-gray-700 mb-1">{t('tasks.dueDate')}</label>
+                            <input
+                              type="date"
+                              value={task.dueDate}
+                              onChange={e => updateMitigationTask(index, { dueDate: e.target.value })}
+                              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                              required
+                            />
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-3 gap-3">
+                          <div>
+                            <label className="block text-sm font-medium text-gray-700 mb-1">{t('common.category')}</label>
+                            <input
+                              type="text"
+                              value={task.category}
+                              onChange={e => updateMitigationTask(index, { category: e.target.value })}
+                              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-sm font-medium text-gray-700 mb-1">{t('tasks.priority')}</label>
+                            <select
+                              value={task.priority}
+                              onChange={e => updateMitigationTask(index, { priority: e.target.value as TaskPriority })}
+                              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                            >
+                              {(Object.keys(t('tasks.priorities', { returnObjects: true }) as object)).map(priority => (
+                                <option key={priority} value={priority}>{t(`tasks.priorities.${priority}`)}</option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-sm font-medium text-gray-700 mb-1">{t('common.status')}</label>
+                            <select
+                              value={task.status}
+                              onChange={e => updateMitigationTask(index, { status: e.target.value as TaskStatus })}
+                              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                            >
+                              {(Object.keys(t('tasks.statuses', { returnObjects: true }) as object)).map(status => (
+                                <option key={status} value={status}>{t(`tasks.statuses.${status}`)}</option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+                        {task.taskId && <p className="text-xs text-emerald-700">{t('projects.mitigationLinkedTask')}</p>}
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={addMitigationTask}
+                      className="px-3 py-1.5 text-sm font-medium border border-amber-300 text-amber-900 rounded-lg hover:bg-amber-100"
+                    >
+                      + {t('projects.addMitigationTask')}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">{t('controls.evidence')}</label>
+                <p className="text-xs text-gray-500 mb-1.5">{t('projects.evidenceStartTyping')}</p>
+                <div className="relative mb-2">
+                  <input
+                    type="search"
+                    value={evidenceDbSearch}
+                    onChange={e => setEvidenceDbSearch(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const first = filteredEvidencePickerOptions.find(opt =>
+                          !controlForm.evidence.some(ev => ev.toLowerCase() === opt.value.toLowerCase())
+                        );
+                        if (first) addEvidenceItem(first.value);
+                        else if (evidenceDbSearch.trim()) addEvidenceItem(evidenceDbSearch);
+                      }
+                    }}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
+                    placeholder={t('projects.searchEvidenceDb')}
+                    autoComplete="off"
+                  />
+                  {evidenceDbSearch.trim() && (
+                    <div className="absolute z-20 left-0 right-0 mt-1 max-h-48 overflow-y-auto rounded-lg border border-gray-200 bg-white shadow-lg">
+                      {filteredEvidencePickerOptions.length === 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => addEvidenceItem(evidenceDbSearch)}
+                          className="w-full text-left px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"
+                        >
+                          {t('projects.addEvidenceAsTyped', { name: evidenceDbSearch.trim() })}
+                        </button>
+                      ) : (
+                        filteredEvidencePickerOptions.map(opt => {
+                          const alreadyAdded = controlForm.evidence.some(
+                            e => e.toLowerCase() === opt.value.toLowerCase()
+                          );
+                          return (
+                            <button
+                              key={`${opt.source}-${opt.value}-${opt.controlTitle}`}
+                              type="button"
+                              disabled={alreadyAdded}
+                              onClick={() => addEvidenceItem(opt.value)}
+                              className={`w-full text-left px-3 py-2 border-b border-gray-100 last:border-0 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed ${
+                                opt.source === 'database' ? 'bg-brand-50/40' : ''
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-sm font-medium text-gray-900 truncate">{opt.value}</span>
+                                <span className={`text-[10px] uppercase tracking-wide shrink-0 px-1.5 py-0.5 rounded ${
+                                  opt.source === 'database'
+                                    ? 'bg-brand-100 text-brand-700'
+                                    : 'bg-gray-100 text-gray-600'
+                                }`}>
+                                  {opt.source === 'database' ? t('projects.evidenceFromDatabase') : t('projects.evidenceFromProject')}
+                                </span>
+                              </div>
+                              <p className="text-xs text-gray-500 truncate mt-0.5">
+                                {[opt.controlCode, opt.controlTitle, opt.framework].filter(Boolean).join(' · ')}
+                              </p>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
+                </div>
+                {controlForm.evidence.length > 0 && (
+                  <p className="text-xs text-gray-500 mb-3">{t('projects.evidenceSearchHint')}</p>
+                )}
+
+                <p className="text-xs text-gray-500 mb-2">{t('projects.evidenceNotesHint')}</p>
+                <ul className="space-y-2 mb-3">
+                  {controlForm.evidence.map(file => (
+                    <li key={`file-${file}`} className="rounded-lg border border-gray-200 p-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-medium text-gray-900 truncate">📄 {file}</span>
+                        <button type="button" onClick={() => removeEvidenceItem(file)} className="text-xs text-red-600 hover:text-red-800 shrink-0">{t('common.delete')}</button>
+                      </div>
+                      <input
+                        type="text"
+                        value={controlForm.evidenceNotes[`file:${file}`] || ''}
+                        onChange={e => setEvidenceNote(`file:${file}`, e.target.value)}
+                        placeholder={t('projects.evidenceCommentPlaceholder')}
+                        className="mt-1.5 w-full px-2 py-1 border border-gray-200 rounded text-xs"
+                      />
+                    </li>
+                  ))}
+                  {controlForm.evidenceLinks.map(url => (
+                    <li key={`link-${url}`} className="rounded-lg border border-gray-200 p-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <a href={url} target="_blank" rel="noopener noreferrer" className="text-sm font-medium text-brand-700 hover:underline truncate">🔗 {url}</a>
+                        <button type="button" onClick={() => removeEvidenceLink(url)} className="text-xs text-red-600 hover:text-red-800 shrink-0">{t('common.delete')}</button>
+                      </div>
+                      <input
+                        type="text"
+                        value={controlForm.evidenceNotes[`link:${url}`] || ''}
+                        onChange={e => setEvidenceNote(`link:${url}`, e.target.value)}
+                        placeholder={t('projects.evidenceCommentPlaceholder')}
+                        className="mt-1.5 w-full px-2 py-1 border border-gray-200 rounded text-xs"
+                      />
+                    </li>
+                  ))}
+                  {(editingControl.attachments || []).map(att => (
+                    <li key={`att-${att.id}`} className="rounded-lg border border-gray-200 p-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          {att.storedName ? (
+                            <a href={attachmentUrl(editingControl.id, att)} className="text-sm font-medium text-brand-700 hover:underline truncate block" target="_blank" rel="noopener noreferrer">
+                              📎 {att.name}
+                            </a>
+                          ) : (
+                            <span className="text-sm font-medium text-gray-800 truncate block">📎 {att.name}</span>
+                          )}
+                          <span className="text-xs text-gray-400">
+                            {[formatFileSize(att.size), att.uploadedAt ? new Date(att.uploadedAt).toLocaleString() : ''].filter(Boolean).join(' · ')}
+                          </span>
+                        </div>
+                        {canAttach && (
+                          <button type="button" onClick={() => deleteControlAttachment(att)} className="text-xs text-red-600 hover:text-red-800 font-medium shrink-0">
+                            {t('common.delete')}
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="text"
+                        value={controlForm.evidenceNotes[`attachment:${att.id}`] || ''}
+                        onChange={e => setEvidenceNote(`attachment:${att.id}`, e.target.value)}
+                        placeholder={t('projects.evidenceCommentPlaceholder')}
+                        className="mt-1.5 w-full px-2 py-1 border border-gray-200 rounded text-xs"
+                      />
+                    </li>
+                  ))}
+                  {controlForm.evidence.length === 0 && controlForm.evidenceLinks.length === 0 && (editingControl.attachments || []).length === 0 && (
+                    <li className="text-xs text-gray-400 italic">{t('projects.evidenceEmpty')}</li>
+                  )}
+                </ul>
+
+                {showAddEvidenceRow ? (
+                  <div className="rounded-lg border border-dashed border-gray-300 bg-gray-50 p-3 space-y-2">
+                    <div className="flex gap-4 text-sm">
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input type="radio" checked={newEvidenceType === 'link'} onChange={() => setNewEvidenceType('link')} />
+                        {t('projects.evidenceTypeLink')}
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input type="radio" checked={newEvidenceType === 'file'} onChange={() => setNewEvidenceType('file')} />
+                        {t('projects.evidenceTypeFile')}
+                      </label>
+                    </div>
+                    {newEvidenceType === 'link' && (
+                      <input
+                        type="text"
+                        value={newEvidenceValue}
+                        onChange={e => setNewEvidenceValue(e.target.value)}
+                        placeholder="https://..."
+                        className="w-full px-2 py-1.5 border border-gray-300 rounded text-sm"
+                      />
+                    )}
+                    <input
+                      type="text"
+                      value={newEvidenceComment}
+                      onChange={e => setNewEvidenceComment(e.target.value)}
+                      placeholder={t('projects.evidenceCommentPlaceholder')}
+                      className="w-full px-2 py-1.5 border border-gray-300 rounded text-sm"
+                    />
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => { setShowAddEvidenceRow(false); setNewEvidenceValue(''); setNewEvidenceComment(''); }}
+                        className="px-3 py-1.5 text-xs text-gray-600"
+                      >
+                        {t('common.cancel')}
+                      </button>
+                      {newEvidenceType === 'link' ? (
+                        <button
+                          type="button"
+                          disabled={!newEvidenceValue.trim()}
+                          onClick={addEvidenceLinkRow}
+                          className="px-3 py-1.5 text-xs bg-brand-600 text-white rounded hover:bg-brand-700 disabled:opacity-50"
+                        >
+                          {t('common.add')}
+                        </button>
+                      ) : canAttach ? (
+                        <label className="px-3 py-1.5 text-xs bg-brand-600 text-white rounded hover:bg-brand-700 cursor-pointer">
+                          {uploadingFiles ? t('projects.uploading') : t('projects.chooseFile')}
+                          <input
+                            type="file"
+                            multiple
+                            className="hidden"
+                            disabled={uploadingFiles}
+                            onChange={e => {
+                              void uploadControlFiles(e.target.files, newEvidenceComment);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowAddEvidenceRow(true)}
+                    className="px-3 py-1.5 text-sm border border-dashed border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50"
+                  >
+                    + {t('projects.addEvidenceLine')}
+                  </button>
+                )}
+                {attachmentError && <p className="text-xs text-red-600 mt-1.5">{attachmentError}</p>}
+              </div>
+              <div className="flex justify-end gap-3 pt-2">
                 <button type="button" onClick={() => setEditingControl(null)} className="px-4 py-2 text-sm text-gray-600">{t('common.cancel')}</button>
                 <button type="submit" disabled={savingControl} className="px-4 py-2 text-sm bg-brand-600 text-white rounded-lg hover:bg-brand-700 disabled:opacity-50">
                   {savingControl ? t('common.loading') : t('common.save')}
                 </button>
               </div>
-            </div>
+            </form>
           </div>
         </div>
       )}

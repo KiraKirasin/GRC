@@ -45,6 +45,7 @@ function serializeUser(user: {
   role: string;
   companies?: string;
   active: boolean;
+  mustChangePassword: boolean;
   createdAt: Date;
   updatedAt: Date;
 }) {
@@ -57,6 +58,7 @@ function serializeUser(user: {
     role,
     companies,
     active: user.active,
+    mustChangePassword: user.mustChangePassword,
     createdAt: user.createdAt.toISOString(),
     updatedAt: user.updatedAt.toISOString(),
   };
@@ -336,9 +338,19 @@ export function registerAuthRoutes(app: Express, prisma: PrismaClient) {
       const passwordHash = await bcrypt.hash(newPassword, 10);
       await prisma.user.update({
         where: { id: user.id },
-        data: { passwordHash },
+        data: { passwordHash, mustChangePassword: false },
       });
       await bumpTokenVersion(prisma, user.id);
+      const refreshedUser = await prisma.user.findUnique({ where: { id: user.id } });
+      if (!refreshedUser) return res.status(500).json({ error: 'Failed to load user after password change' });
+      const { token, expiresAt } = signToken({
+        sub: refreshedUser.id,
+        email: refreshedUser.email,
+        name: refreshedUser.name,
+        role: req.user.role,
+        companies: req.user.companies,
+        tv: refreshedUser.tokenVersion,
+      });
 
       await auditFromRequest(prisma, req, {
         category: 'security',
@@ -350,7 +362,13 @@ export function registerAuthRoutes(app: Express, prisma: PrismaClient) {
         summary: `Password changed for ${user.email} (all sessions revoked)`,
       });
 
-      res.json({ ok: true, sessionsRevoked: true });
+      res.json({
+        ok: true,
+        sessionsRevoked: true,
+        token,
+        expiresAt: expiresAt.toISOString(),
+        user: serializeUser(refreshedUser),
+      });
     } catch (error) {
       console.error(error);
       res.status(500).json({ error: 'Failed to change password' });
@@ -490,7 +508,7 @@ export function registerAuthRoutes(app: Express, prisma: PrismaClient) {
       await prisma.$transaction([
         prisma.user.update({
           where: { id: record.userId },
-          data: { passwordHash, tokenVersion: { increment: 1 } },
+          data: { passwordHash, mustChangePassword: false, tokenVersion: { increment: 1 } },
         }),
         prisma.passwordResetToken.update({
           where: { id: record.id },
@@ -562,13 +580,9 @@ export function registerAuthRoutes(app: Express, prisma: PrismaClient) {
     try {
       const email = String(req.body.email || '').trim().toLowerCase();
       const name = String(req.body.name || '').trim();
-      const password = String(req.body.password || '');
 
-      if (!email || !name || !password) {
-        return res.status(400).json({ error: 'Email, name, and password are required' });
-      }
-      if (password.length < MIN_PASSWORD_LENGTH) {
-        return res.status(400).json({ error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters` });
+      if (!email || !name) {
+        return res.status(400).json({ error: 'Email and name are required' });
       }
 
       const companies = normalizeCompanyAccessInput(req.body.companies);
@@ -577,12 +591,14 @@ export function registerAuthRoutes(app: Express, prisma: PrismaClient) {
       }
       const role = primaryRoleFromAccess(companies);
 
-      const passwordHash = await bcrypt.hash(password, 10);
+      const temporaryPassword = crypto.randomBytes(18).toString('base64url');
+      const passwordHash = await bcrypt.hash(temporaryPassword, 10);
       const user = await prisma.user.create({
         data: {
           email,
           name,
           passwordHash,
+          mustChangePassword: true,
           role,
           companies: serializeCompanyAccess(companies),
         },
@@ -610,6 +626,7 @@ export function registerAuthRoutes(app: Express, prisma: PrismaClient) {
         toName: user.name,
         role,
         companies: companyNamesFromAccess(companies),
+        temporaryPassword,
         createdBy: req.user?.email,
       }).catch((err) => console.error('[email] welcome failed', err));
 
@@ -635,6 +652,7 @@ export function registerAuthRoutes(app: Express, prisma: PrismaClient) {
         role?: string;
         active?: boolean;
         passwordHash?: string;
+        mustChangePassword?: boolean;
         companies?: string;
       } = {};
 
@@ -668,6 +686,7 @@ export function registerAuthRoutes(app: Express, prisma: PrismaClient) {
           return res.status(400).json({ error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters` });
         }
         data.passwordHash = await bcrypt.hash(password, 10);
+        data.mustChangePassword = true;
         passwordChanged = true;
       }
 

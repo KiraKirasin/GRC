@@ -119,6 +119,7 @@ export interface AuthUser {
   /** Per-company roles. */
   companies: CompanyAccessMap;
   active: boolean;
+  mustChangePassword: boolean;
   createdAt: string;
   updatedAt: string;
 }

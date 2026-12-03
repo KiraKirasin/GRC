@@ -158,7 +158,6 @@ export default function UsersPage() {
           body: JSON.stringify({
             email: form.email,
             name: form.name,
-            password: form.password,
             companies,
           }),
         });
@@ -345,22 +344,22 @@ export default function UsersPage() {
                 </div>
               )}
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  {editing ? t('auth.passwordOptional') : t('auth.password')}
-                </label>
-                <input
-                  type="password"
-                  value={form.password}
-                  onChange={e => setForm(f => ({ ...f, password: e.target.value }))}
-                  required={!editing}
-                  minLength={editing && !form.password ? undefined : 8}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
-                />
-                {!editing && (
-                  <p className="text-xs text-gray-500 mt-1">{t('auth.createSuccessEmailHint')}</p>
-                )}
-              </div>
+              {editing ? (
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">{t('auth.passwordOptional')}</label>
+                  <input
+                    type="password"
+                    value={form.password}
+                    onChange={e => setForm(f => ({ ...f, password: e.target.value }))}
+                    minLength={form.password ? 8 : undefined}
+                    autoComplete="new-password"
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                  />
+                  <p className="text-xs text-gray-500 mt-1">{t('auth.adminPasswordResetHint')}</p>
+                </div>
+              ) : (
+                <p className="text-xs text-gray-500">{t('auth.createSuccessEmailHint')}</p>
+              )}
 
               <div className="border border-gray-200 rounded-lg p-3 bg-gray-50 space-y-3">
                 <div>

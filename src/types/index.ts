@@ -674,8 +674,22 @@ export interface ControlAttachment {
   uploadedAt: string;
 }
 
+export interface ControlMitigationTask {
+  taskId?: string;
+  title: string;
+  description: string;
+  category: string;
+  assignee: string;
+  dueDate: string;
+  priority: TaskPriority;
+  status: TaskStatus;
+}
+
 export interface ControlMitigation {
   enabled: boolean;
+  tasks: ControlMitigationTask[];
+  taskIds?: string[];
+  /** Legacy single-task fields retained for existing saved controls. */
   title: string;
   description: string;
   category: string;
@@ -688,6 +702,7 @@ export interface ControlMitigation {
 
 export const EMPTY_MITIGATION: ControlMitigation = {
   enabled: false,
+  tasks: [],
   title: '',
   description: '',
   category: '',

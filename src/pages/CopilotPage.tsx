@@ -10,6 +10,7 @@ export default function CopilotPage() {
   const canUseCopilot = usePermission('copilot:use');
   const { chatMessages, addChatMessage, clearChat } = useCompliance();
   const [input, setInput] = useState('');
+  const [attachments, setAttachments] = useState<File[]>([]);
   const [sending, setSending] = useState(false);
   const [provider, setProvider] = useState<'vertex_ai' | 'openai' | 'litellm' | 'local_fallback' | null>(null);
   const [models, setModels] = useState<Array<{ id: string; label: string; provider: string }>>([]);
@@ -39,10 +40,14 @@ export default function CopilotPage() {
   }
 
   const askCopilot = async (text: string) => {
-    const message = text.trim();
-    if (!message || sending) return;
+    const message = text.trim() || (attachments.length ? t('copilot.analyzeFilesPrompt') : '');
+    if ((!message && attachments.length === 0) || sending) return;
 
-    addChatMessage({ role: 'user', content: message });
+    const attachmentNames = attachments.map(file => file.name);
+    const displayMessage = attachmentNames.length
+      ? `${message}\n${t('copilot.attachedFilesLabel')}: ${attachmentNames.join(', ')}`
+      : message;
+    addChatMessage({ role: 'user', content: displayMessage });
     setInput('');
     setSending(true);
 
@@ -52,9 +57,15 @@ export default function CopilotPage() {
         content: m.content,
       }));
 
+      const body = new FormData();
+      body.set('message', message);
+      body.set('history', JSON.stringify(history));
+      body.set('model', selectedModel);
+      attachments.forEach(file => body.append('files', file));
+
       const res = await apiFetch('/api/copilot/chat', {
         method: 'POST',
-        body: JSON.stringify({ message, history, model: selectedModel }),
+        body,
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -74,6 +85,21 @@ export default function CopilotPage() {
 
   const handleSend = () => {
     void askCopilot(input);
+  };
+
+  const addAttachments = (files: FileList | null) => {
+    if (!files) return;
+    setAttachments(previous => {
+      const next = [...previous];
+      for (const file of Array.from(files)) {
+        if (next.length >= 5) break;
+        if (file.size > 5 * 1024 * 1024) continue;
+        if (!next.some(item => item.name === file.name && item.size === file.size && item.lastModified === file.lastModified)) {
+          next.push(file);
+        }
+      }
+      return next;
+    });
   };
 
   const providerLabel =
@@ -97,9 +123,9 @@ export default function CopilotPage() {
             <p className="text-xs text-gray-400 mt-1">{providerLabel}</p>
           )}
         </div>
-        {chatMessages.length > 0 && (
+        {(chatMessages.length > 0 || attachments.length > 0) && (
           <button
-            onClick={clearChat}
+            onClick={() => { clearChat(); setAttachments([]); }}
             className="px-3 py-1.5 text-sm text-gray-500 hover:text-gray-700 border border-gray-300 rounded-lg"
           >
             {t('copilot.clearChat')}
@@ -112,24 +138,6 @@ export default function CopilotPage() {
         style={{ height: 'calc(100vh - 240px)' }}
       >
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
-          {chatMessages.length === 0 && (
-            <div className="text-center py-8">
-              <div className="text-5xl mb-4">🤖</div>
-              <p className="text-gray-400 mb-6">{t('copilot.description')}</p>
-              <div className="space-y-2 max-w-md mx-auto">
-                {(t('copilot.suggestions', { returnObjects: true }) as string[]).map((s, i) => (
-                  <button
-                    key={i}
-                    disabled={sending}
-                    onClick={() => void askCopilot(s)}
-                    className="block w-full text-left px-4 py-2.5 bg-gray-50 hover:bg-gray-100 rounded-lg text-sm text-gray-700 transition-colors disabled:opacity-50"
-                  >
-                    {s}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
           {chatMessages.map((msg) => (
             <div
               key={msg.id}
@@ -162,6 +170,24 @@ export default function CopilotPage() {
         </div>
 
         <div className="border-t border-gray-200 p-4">
+          {attachments.length > 0 && (
+            <div className="mb-3 flex flex-wrap gap-2">
+              {attachments.map((file, index) => (
+                <span key={`${file.name}-${file.lastModified}`} className="inline-flex items-center gap-2 max-w-full rounded-md border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-xs text-gray-700">
+                  <span className="truncate">{file.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => setAttachments(previous => previous.filter((_, itemIndex) => itemIndex !== index))}
+                    aria-label={t('copilot.removeAttachment', { name: file.name })}
+                    className="shrink-0 text-gray-500 hover:text-red-600"
+                  >
+                    &times;
+                  </button>
+                </span>
+              ))}
+              <p className="w-full text-xs text-gray-400">{t('copilot.attachmentsRetainedHint')}</p>
+            </div>
+          )}
           <div className="flex gap-3">
             <input
               type="text"
@@ -174,12 +200,23 @@ export default function CopilotPage() {
             />
             <button
               onClick={handleSend}
-              disabled={sending || !input.trim()}
+              disabled={sending || (!input.trim() && attachments.length === 0)}
               className="px-5 py-2.5 bg-brand-600 text-white rounded-lg hover:bg-brand-700 text-sm font-medium disabled:opacity-50"
             >
               {t('copilot.send')}
             </button>
           </div>
+          <label className="mt-3 inline-flex cursor-pointer items-center gap-2 text-sm text-gray-600 hover:text-gray-900">
+            <span>{t('copilot.attachFiles')}</span>
+            <input
+              type="file"
+              multiple
+              accept=".txt,.md,.json,.csv,.xls,.xlsx"
+              disabled={sending || attachments.length >= 5}
+              onChange={event => { addAttachments(event.target.files); event.target.value = ''; }}
+              className="sr-only"
+            />
+          </label>
         </div>
       </div>
 
