@@ -57,17 +57,21 @@ export function registerCopilotRoutes(app: Express, prisma: PrismaClient) {
       ] : []),
       ...(isAdmin && cfg.openai ? [{ id: 'openai', label: cfg.openai.model, provider: 'openai' }] : []),
     ];
+    const defaultConfigured = cfg.defaultProvider === 'litellm'
+      ? Boolean(cfg.litellm)
+      : cfg.defaultProvider === 'openai'
+        ? Boolean(cfg.openai)
+        : Boolean(cfg.vertex);
     res.json({
-      provider: cfg.defaultProvider,
-      configured: options.length > 0,
+      provider: defaultConfigured ? cfg.defaultProvider : 'local_fallback',
+      configured: defaultConfigured,
       allowUserSelection: cfg.allowUserSelection,
       options,
     });
   });
 
   /**
-  * CISO Copilot chat — Vertex AI Gemini when configured, then Azure OpenAI;
-  * otherwise returns a grounded local fallback from the GRC database.
+  * GRC Copilot chat — uses the configured provider, with a grounded local fallback.
    * Admin-only.
    */
   app.post(
@@ -138,7 +142,7 @@ export function registerCopilotRoutes(app: Express, prisma: PrismaClient) {
         prisma,
         history,
         userPrompt,
-        !isAdmin && requested === 'auto' ? 'vertex_flash' : requested,
+        requested,
       );
 
       await auditFromRequest(prisma, req, {
@@ -146,7 +150,7 @@ export function registerCopilotRoutes(app: Express, prisma: PrismaClient) {
         action: 'create',
         entityType: 'user',
         entityLabel: 'copilot',
-        summary: `CISO Copilot reply via ${provider}`,
+        summary: `GRC Copilot reply via ${provider}`,
         metadata: {
           provider,
           model,

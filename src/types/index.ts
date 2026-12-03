@@ -442,7 +442,7 @@ export interface Integration {
   version?: string;
 }
 
-// --- CISO Copilot ---
+// --- GRC Copilot ---
 
 export interface ChatMessage {
   id: string;

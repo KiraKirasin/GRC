@@ -15,13 +15,19 @@ type CopilotConfig = {
   openaiApiKeyMasked: string;
   openaiBaseUrl: string;
   openaiModel: string;
+  litellmConfigured: boolean;
+  litellmBaseUrl: string;
+  litellmFlashModel: string;
+  litellmHydrogenModel: string;
+  langfuseConfigured: boolean;
 };
 
 const initial: CopilotConfig = {
-  defaultProvider: 'vertex_ai', allowUserSelection: true,
+  defaultProvider: 'litellm', allowUserSelection: true,
   vertexProject: '', vertexLocation: 'us-central1', vertexFlashModel: 'gemini-2.5-flash', vertexProModel: 'gemini-2.5-pro',
   vertexAccessTokenConfigured: false, vertexAccessTokenMasked: '',
   openaiApiKeyConfigured: false, openaiApiKeyMasked: '', openaiBaseUrl: 'https://api.openai.com/v1', openaiModel: 'gpt-4o-mini',
+  litellmConfigured: false, litellmBaseUrl: 'https://litellm.ai.novapay.com', litellmFlashModel: 'ciso-gemini-3.1-flash-lite', litellmHydrogenModel: 'ciso-gemini-4-hydrogen', langfuseConfigured: false,
 };
 
 export default function CopilotSettingsPanel() {
@@ -54,7 +60,7 @@ export default function CopilotSettingsPanel() {
     } finally { setBusy(false); }
   };
 
-  const test = async (provider: 'vertex' | 'openai') => {
+  const test = async (provider: 'vertex' | 'openai' | 'litellm') => {
     setMessage(null);
     const res = await apiFetch('/api/admin/copilot/test', { method: 'POST', body: JSON.stringify({ provider }) });
     const data = await res.json();
@@ -70,7 +76,7 @@ export default function CopilotSettingsPanel() {
           <div>
             <label className="block text-sm font-medium mb-1">{t('copilot.defaultProvider')}</label>
             <select value={form.defaultProvider} onChange={e => setForm({ ...form, defaultProvider: e.target.value as CopilotConfig['defaultProvider'] })} className="w-full border rounded-lg px-3 py-2 text-sm">
-              <option value="vertex_ai">Vertex AI (Gemini)</option><option value="openai">OpenAI</option><option value="litellm">LiteLLM (Gemini EU)</option>
+              <option value="vertex_ai">Vertex AI (Gemini)</option><option value="openai">OpenAI</option><option value="litellm">LiteLLM</option>
             </select>
           </div>
           <label className="flex items-center gap-2 pt-6 text-sm"><input type="checkbox" checked={form.allowUserSelection} onChange={e => setForm({ ...form, allowUserSelection: e.target.checked })} />{t('copilot.allowModelSelection')}</label>
@@ -88,12 +94,14 @@ export default function CopilotSettingsPanel() {
           <div className="grid md:grid-cols-2 gap-3"><input value={form.openaiBaseUrl} onChange={e => setForm({ ...form, openaiBaseUrl: e.target.value })} placeholder="Base URL" className="border rounded px-3 py-2 text-sm" /><input value={form.openaiModel} onChange={e => setForm({ ...form, openaiModel: e.target.value })} placeholder="Model" className="border rounded px-3 py-2 text-sm" /></div>
         </div>
         <div className="rounded-lg border p-4 space-y-3">
-          <div className="flex justify-between"><b className="text-sm">LiteLLM — Gemini EU</b></div>
-          <input value={String((form as any).litellmBaseUrl || 'https://litellm.ai.novapay.com')} readOnly className="w-full border rounded px-3 py-2 text-sm bg-gray-50" />
+          <div className="flex justify-between items-center"><b className="text-sm">LiteLLM</b><button type="button" onClick={() => void test('litellm')} className="text-brand-600 text-xs">{t('copilot.testConnection')}</button></div>
+          <input value={form.litellmBaseUrl} readOnly className="w-full border rounded px-3 py-2 text-sm bg-gray-50" />
           <div className="grid md:grid-cols-2 gap-3">
-            <input value="gemini-3.1-flash-lite" readOnly className="border rounded px-3 py-2 text-sm bg-gray-50" />
-            <input value="gemini-4-hydrogen" readOnly className="border rounded px-3 py-2 text-sm bg-gray-50" />
+            <input value={form.litellmFlashModel} readOnly className="border rounded px-3 py-2 text-sm bg-gray-50" />
+            <input value={form.litellmHydrogenModel} readOnly className="border rounded px-3 py-2 text-sm bg-gray-50" />
           </div>
+          <p className="text-xs text-gray-500">{form.litellmConfigured ? t('copilot.litellmConfigured') : t('copilot.litellmMissing')}</p>
+          <p className="text-xs text-gray-500">{form.langfuseConfigured ? t('copilot.langfuseConfigured') : t('copilot.langfuseOptional')}</p>
         </div>
         {message && <p className={`text-sm ${message.ok ? 'text-emerald-700' : 'text-red-600'}`}>{message.text}</p>}
         <button disabled={busy} className="px-4 py-2 bg-brand-600 text-white rounded-lg text-sm disabled:opacity-50">{t('common.save')}</button>

@@ -9,6 +9,14 @@ x-common-variables: &common-variables
   DATABASE_URL: file:/data/grc.db
   UPLOAD_DIR: /data/uploads/projects
   APP_ORIGIN: https://grc.forpost.space
+  COPILOT_DEFAULT_PROVIDER: ${COPILOT_DEFAULT_PROVIDER:-litellm}
+  LITELLM_BASE_URL: ${LITELLM_BASE_URL:-https://litellm.ai.novapay.com}
+  LITELLM_API_KEY: ${LITELLM_API_KEY:-}
+  LITELLM_FLASH_MODEL: ${LITELLM_FLASH_MODEL:-ciso-gemini-3.1-flash-lite}
+  LITELLM_HYDROGEN_MODEL: ${LITELLM_HYDROGEN_MODEL:-ciso-gemini-4-hydrogen}
+  LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+  LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+  LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-https://langfuse.ai.novapay.com}
 
 
 services:

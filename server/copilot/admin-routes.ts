@@ -6,8 +6,11 @@ import { decryptSecret, encryptSecret, maskSecret } from './secrets.js';
 import { loadCopilotRuntimeConfig } from './agent.js';
 
 function providerPayload(setting: NonNullable<Awaited<ReturnType<PrismaClient['copilotSetting']['findUnique']>>>) {
+  const envProvider = process.env.COPILOT_DEFAULT_PROVIDER;
   return {
-    defaultProvider: setting.defaultProvider,
+    defaultProvider: envProvider === 'litellm' || envProvider === 'openai' || envProvider === 'vertex_ai'
+      ? envProvider
+      : setting.defaultProvider,
     allowUserSelection: setting.allowUserSelection,
     vertexProject: setting.vertexProject,
     vertexLocation: setting.vertexLocation,
@@ -19,6 +22,11 @@ function providerPayload(setting: NonNullable<Awaited<ReturnType<PrismaClient['c
     openaiApiKeyMasked: setting.openaiApiKey ? maskSecret(decryptSecret(setting.openaiApiKey)) : '',
     openaiBaseUrl: setting.openaiBaseUrl,
     openaiModel: setting.openaiModel,
+    litellmConfigured: Boolean(process.env.LITELLM_API_KEY),
+    litellmBaseUrl: process.env.LITELLM_BASE_URL || 'https://litellm.ai.novapay.com',
+    litellmFlashModel: process.env.LITELLM_FLASH_MODEL || 'ciso-gemini-3.1-flash-lite',
+    litellmHydrogenModel: process.env.LITELLM_HYDROGEN_MODEL || 'ciso-gemini-4-hydrogen',
+    langfuseConfigured: Boolean(process.env.LANGFUSE_SECRET_KEY && process.env.LANGFUSE_PUBLIC_KEY && process.env.LANGFUSE_BASE_URL),
     updatedAt: setting.updatedAt,
   };
 }
@@ -60,7 +68,7 @@ export function registerCopilotAdminRoutes(app: Express, prisma: PrismaClient) {
 
     await auditFromRequest(prisma, req, {
       category: 'security', action: 'update', entityType: 'copilot_config', entityId: 'default',
-      entityLabel: 'CISO Copilot configuration', summary: `Updated Copilot provider configuration to ${provider}`,
+      entityLabel: 'GRC Copilot configuration', summary: `Updated Copilot provider configuration to ${provider}`,
       metadata: {
         defaultProvider: provider,
         allowUserSelection: saved.allowUserSelection,
@@ -77,7 +85,7 @@ export function registerCopilotAdminRoutes(app: Express, prisma: PrismaClient) {
   app.post('/api/admin/copilot/test', requirePermission('copilot:admin'), async (req, res) => {
     try {
       const cfg = await loadCopilotRuntimeConfig(prisma);
-      const choice = req.body?.provider === 'openai' ? 'openai' : 'vertex';
+      const choice = req.body?.provider === 'openai' ? 'openai' : req.body?.provider === 'litellm' ? 'litellm' : 'vertex';
       if (choice === 'openai') {
         if (!cfg.openai) return res.status(400).json({ error: 'OpenAI is not configured' });
         const response = await fetch(`${cfg.openai.baseUrl.replace(/\/$/, '')}/models`, {
@@ -85,6 +93,13 @@ export function registerCopilotAdminRoutes(app: Express, prisma: PrismaClient) {
           signal: AbortSignal.timeout(15000),
         });
         if (!response.ok) return res.status(400).json({ error: `OpenAI test failed (${response.status})` });
+      } else if (choice === 'litellm') {
+        if (!cfg.litellm) return res.status(400).json({ error: 'LiteLLM API key is not configured on the server' });
+        const response = await fetch(`${cfg.litellm.baseUrl.replace(/\/$/, '')}/models`, {
+          headers: { Authorization: `Bearer ${cfg.litellm.apiKey}` },
+          signal: AbortSignal.timeout(15000),
+        });
+        if (!response.ok) return res.status(400).json({ error: `LiteLLM test failed (${response.status})` });
       } else {
         if (!cfg.vertex?.project || !cfg.vertex.accessToken) {
           return res.status(400).json({ error: 'Vertex AI project and access token are required' });

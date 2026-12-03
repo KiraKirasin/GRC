@@ -21,6 +21,7 @@ function capabilityCell(value: boolean | string, t: (k: string) => string) {
   if (value === 'review') return <span className="text-xs text-brand-700">{t('auth.cap.review')}</span>;
   if (value === 'ownControls') return <span className="text-xs text-brand-700">{t('auth.cap.ownControls')}</span>;
   if (value === 'ownControlsEdit') return <span className="text-xs text-brand-700">{t('auth.cap.ownControlsEdit')}</span>;
+  if (value === 'controlsPoliciesTasks') return <span className="text-xs text-brand-700">{t('auth.cap.controlsPoliciesTasks')}</span>;
   return <span className="text-xs text-gray-500">{String(value)}</span>;
 }
 

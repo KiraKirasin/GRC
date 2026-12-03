@@ -104,7 +104,7 @@ export async function buildGrcContext(prisma: PrismaClient): Promise<string> {
   return JSON.stringify(snapshot, null, 2);
 }
 
-export const SYSTEM_PROMPT = `You are CISO Copilot for NovaPay GRC — a Microsoft Copilot–style compliance assistant.
+export const SYSTEM_PROMPT = `You are GRC Copilot for NovaPay — a compliance assistant.
 
 Rules:
 - Answer in the same language the user writes (Ukrainian, Russian, or English).
@@ -128,6 +128,13 @@ type AzureConfig = {
   apiKey: string;
   deployment: string;
   apiVersion: string;
+};
+
+type LiteLLMConfig = {
+  apiKey: string;
+  baseUrl: string;
+  flashModel: string;
+  hydrogenModel: string;
 };
 
 type ServiceAccountCredentials = {
@@ -162,15 +169,27 @@ function azureConfig(): AzureConfig | null {
   };
 }
 
+function litellmConfig(): LiteLLMConfig | null {
+  const apiKey = process.env.LITELLM_API_KEY || '';
+  if (!apiKey) return null;
+  return {
+    apiKey,
+    baseUrl: (process.env.LITELLM_BASE_URL || 'https://litellm.ai.novapay.com').replace(/\/$/, ''),
+    flashModel: process.env.LITELLM_FLASH_MODEL || 'ciso-gemini-3.1-flash-lite',
+    hydrogenModel: process.env.LITELLM_HYDROGEN_MODEL || 'ciso-gemini-4-hydrogen',
+  };
+}
+
 export function copilotProviderStatus(): {
-  provider: 'vertex_ai' | 'azure_openai' | 'local_fallback';
+  provider: 'vertex_ai' | 'azure_openai' | 'litellm' | 'local_fallback';
   configured: boolean;
 } {
   const vertex = vertexConfig();
   const cfg = azureConfig();
+  const litellm = litellmConfig();
   return {
-    provider: vertex ? 'vertex_ai' : cfg ? 'azure_openai' : 'local_fallback',
-    configured: Boolean(vertex || cfg),
+    provider: litellm ? 'litellm' : vertex ? 'vertex_ai' : cfg ? 'azure_openai' : 'local_fallback',
+    configured: Boolean(litellm || vertex || cfg),
   };
 }
 
@@ -394,7 +413,7 @@ export function localFallbackReply(userMessage: string, contextJson: string): st
       gapLines.length ? 'Priority gaps:' : 'No open gaps in the current sample.',
       ...gapLines,
       '',
-      'Tip: Configure Vertex AI or Azure OpenAI server credentials for full Copilot reasoning.',
+      'Tip: Configure LiteLLM server credentials for full GRC Copilot reasoning.',
     ].join('\n');
   }
 
@@ -424,21 +443,21 @@ export function localFallbackReply(userMessage: string, contextJson: string): st
         ? related.map((g) => `- ${g.code || '—'} ${g.title} [${g.status}]`)
         : ['- No matching open controls in the current sample.']),
       '',
-      'For deeper answers (SoA drafting, requirement walkthroughs), connect Vertex AI or Azure OpenAI.',
+      'For deeper answers (SoA drafting, requirement walkthroughs), connect LiteLLM.',
     ].join('\n');
   }
 
   return [
-    'I am CISO Copilot for NovaPay GRC.',
+    'I am GRC Copilot for NovaPay.',
     summary
       ? `Live context: ${summary.total ?? 0} project controls, ${summary.withEvidence ?? 0} with evidence.`
       : 'Live GRC context loaded.',
     projects.length ? `Projects: ${projects.map((p) => p.name).join(', ')}.` : '',
     '',
     'Ask about compliance gaps, projects, PCI/ISO/NBU controls, or audit prep.',
-    azureConfig()
+    litellmConfig()
       ? ''
-      : 'Running in local fallback mode — configure Vertex AI or Azure OpenAI server credentials for full answers.',
+      : 'Running in local fallback mode — configure LiteLLM server credentials for full answers.',
   ]
     .filter(Boolean)
     .join('\n');
@@ -455,8 +474,13 @@ export interface CopilotRuntimeConfig {
 export async function loadCopilotRuntimeConfig(prisma: PrismaClient): Promise<CopilotRuntimeConfig> {
   const saved = await prisma.copilotSetting.findUnique({ where: { id: 'default' } }).catch(() => null);
   const vertex = vertexConfig();
+  const litellm = litellmConfig();
+  const requestedDefault = process.env.COPILOT_DEFAULT_PROVIDER;
+  const defaultProvider = requestedDefault === 'litellm' || requestedDefault === 'openai' || requestedDefault === 'vertex_ai'
+    ? requestedDefault
+    : saved?.defaultProvider === 'openai' ? 'openai' : saved?.defaultProvider === 'litellm' ? 'litellm' : 'vertex_ai';
   return {
-    defaultProvider: saved?.defaultProvider === 'openai' ? 'openai' : saved?.defaultProvider === 'litellm' ? 'litellm' : 'vertex_ai',
+    defaultProvider,
     allowUserSelection: saved?.allowUserSelection ?? true,
     vertex: saved?.vertexProject || vertex ? {
       project: saved?.vertexProject || vertex!.project,
@@ -470,12 +494,7 @@ export async function loadCopilotRuntimeConfig(prisma: PrismaClient): Promise<Co
       baseUrl: saved?.openaiBaseUrl || process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
       model: saved?.openaiModel || process.env.OPENAI_MODEL || 'gpt-4o-mini',
     } : undefined,
-    litellm: (saved?.openaiApiKey && process.env.LITELLM_BASE_URL) || process.env.LITELLM_API_KEY ? {
-      apiKey: process.env.LITELLM_API_KEY || (saved?.openaiApiKey ? decryptSecret(saved.openaiApiKey) : ''),
-      baseUrl: process.env.LITELLM_BASE_URL || 'https://litellm.ai.novapay.com',
-      flashModel: process.env.LITELLM_FLASH_MODEL || 'ciso-gemini-3.1-flash-lite',
-      hydrogenModel: process.env.LITELLM_HYDROGEN_MODEL || 'ciso-gemini-4-hydrogen',
-    } : undefined,
+    litellm: litellm || undefined,
   };
 }
 

@@ -2,6 +2,7 @@ import { useState, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCompliance } from '../context/ComplianceContext';
 import { useCompanyDirectory } from '../context/CompanyContext';
+import { usePermission } from '../context/AuthContext';
 import { DocumentType, FRAMEWORKS, type CompanyName } from '../types';
 
 const typeColors: Record<string, string> = {
@@ -20,6 +21,7 @@ export default function DocumentsPage() {
   const { t } = useTranslation();
   const { companyNames } = useCompanyDirectory();
   const { documents, addDocument, deleteDocument } = useCompliance();
+  const canWrite = usePermission('documents:write');
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ company: 'NovaPay LLC' as CompanyName, title: '', type: 'other' as DocumentType, framework: '', status: 'active' as 'active' | 'archived' });
   const [files, setFiles] = useState<{ name: string; size: number; type: string }[]>([]);
@@ -72,7 +74,7 @@ export default function DocumentsPage() {
     <div>
       <div className="flex items-center justify-between mb-6">
         <div><h2 className="text-2xl font-bold text-gray-900">{t('documents.title')}</h2><p className="text-sm text-gray-500 mt-1">{t('documents.description')}</p></div>
-        <button onClick={openForm} className="px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-700 text-sm font-medium">+ {t('documents.addDocument')}</button>
+        {canWrite && <button onClick={openForm} className="px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-700 text-sm font-medium">+ {t('documents.addDocument')}</button>}
       </div>
       <div className="flex gap-3 mb-4">
         <input type="text" value={search} onChange={e => setSearch(e.target.value)} placeholder={t('common.search')} className="px-3 py-2 border border-gray-300 rounded-lg text-sm flex-1 min-w-[200px]" />
@@ -119,7 +121,7 @@ export default function DocumentsPage() {
                   </div>
                   <div className="flex gap-2 shrink-0">
                     <button onClick={() => setExpandedId(isExpanded ? null : d.id)} className="text-brand-600 hover:text-brand-800 text-xs font-medium">{isExpanded ? t('common.close') : t('common.edit')}</button>
-                    <button onClick={() => setDeleteConfirm(d.id)} className="text-red-600 hover:text-red-800 text-xs font-medium">{t('common.delete')}</button>
+                    {canWrite && <button onClick={() => setDeleteConfirm(d.id)} className="text-red-600 hover:text-red-800 text-xs font-medium">{t('common.delete')}</button>}
                   </div>
                 </div>
                 {isExpanded && (
@@ -162,7 +164,7 @@ export default function DocumentsPage() {
           })}
         </div>
       )}
-      {deleteConfirm && (
+      {canWrite && deleteConfirm && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
           <div className="bg-white rounded-xl p-6 shadow-xl max-w-sm w-full mx-4">
             <p className="text-gray-900 font-medium mb-4">{t('documents.deleteConfirm')}</p>
@@ -170,7 +172,7 @@ export default function DocumentsPage() {
           </div>
         </div>
       )}
-      {showForm && (
+      {canWrite && showForm && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 overflow-y-auto">
           <div className="bg-white rounded-xl p-6 shadow-xl max-w-lg w-full mx-4 my-8">
             <div className="flex items-center justify-between mb-4"><h3 className="text-lg font-semibold text-gray-900">{t('documents.addDocument')}</h3><button onClick={() => setShowForm(false)} className="text-gray-400 hover:text-gray-600 text-xl leading-none">&times;</button></div>
