@@ -620,7 +620,7 @@ export function registerAuthRoutes(app: Express, prisma: PrismaClient) {
         },
       });
 
-      void notifyUserCreated({
+      const delivery = await notifyUserCreated({
         prisma,
         toEmail: user.email,
         toName: user.name,
@@ -628,15 +628,67 @@ export function registerAuthRoutes(app: Express, prisma: PrismaClient) {
         companies: companyNamesFromAccess(companies),
         temporaryPassword,
         createdBy: req.user?.email,
-      }).catch((err) => console.error('[email] welcome failed', err));
+      });
 
-      res.status(201).json(serializeUser(user));
+      res.status(201).json({ ...serializeUser(user), welcomeEmailSent: delivery.sent });
     } catch (error) {
       if ((error as { code?: string }).code === 'P2002') {
         return res.status(409).json({ error: 'Email already exists' });
       }
       console.error(error);
       res.status(500).json({ error: 'Failed to create user' });
+    }
+  });
+
+  app.post('/api/users/:id/resend-welcome', requirePermission('users:manage'), async (req, res) => {
+    try {
+      const existing = await prisma.user.findUnique({ where: { id: req.params.id } });
+      if (!existing) return res.status(404).json({ error: 'User not found' });
+      if (!existing.active) return res.status(400).json({ error: 'Activate the user before sending a welcome email' });
+      if (!isEmailEnabled()) return res.status(503).json({ error: 'Email is not configured; password was not changed' });
+
+      const temporaryPassword = crypto.randomBytes(18).toString('base64url');
+      const companies = parseCompanyAccess(existing.companies, existing.role);
+      const role = primaryRoleFromAccess(companies);
+      const user = await prisma.user.update({
+        where: { id: existing.id },
+        data: {
+          passwordHash: await bcrypt.hash(temporaryPassword, 10),
+          mustChangePassword: true,
+        },
+      });
+      await bumpTokenVersion(prisma, user.id);
+
+      const delivery = await notifyUserCreated({
+        prisma,
+        toEmail: user.email,
+        toName: user.name,
+        role,
+        companies: companyNamesFromAccess(companies),
+        temporaryPassword,
+        createdBy: req.user?.email,
+      });
+      await auditFromRequest(prisma, req, {
+        category: 'security',
+        action: 'password_reset',
+        severity: 'warning',
+        success: delivery.sent,
+        entityType: 'user',
+        entityId: user.id,
+        entityLabel: user.email,
+        summary: delivery.sent
+          ? `Temporary password and welcome email resent to ${user.email}`
+          : `Temporary password rotated but welcome email delivery failed for ${user.email}`,
+        metadata: { emailSent: delivery.sent, emailMode: delivery.mode, mustChangePassword: true },
+      });
+
+      if (!delivery.sent) {
+        return res.status(502).json({ error: 'Password was reset, but the welcome email could not be sent' });
+      }
+      res.json({ ok: true, emailSent: true });
+    } catch (error) {
+      console.error('[email] Failed to resend user welcome email');
+      res.status(500).json({ error: 'Failed to resend welcome email' });
     }
   });
 

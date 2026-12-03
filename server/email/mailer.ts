@@ -6,6 +6,7 @@ export type SendMailInput = {
   subject: string;
   text: string;
   html?: string;
+  sensitive?: boolean;
 };
 
 export type SmtpOverride = {
@@ -91,10 +92,10 @@ export async function sendMail(input: SendMailInput): Promise<{ sent: boolean; m
   const transport = getTransporter();
 
   if (!transport) {
-    console.info(
-      `[email:log] to=${toList.join(',')} subject=${JSON.stringify(input.subject)}\n${input.text}`,
-    );
-    return { sent: true, mode: 'log' };
+    console.info(input.sensitive
+      ? `[email:log] sensitive email not sent to=${toList.join(',')} subject=${JSON.stringify(input.subject)}`
+      : `[email:log] to=${toList.join(',')} subject=${JSON.stringify(input.subject)}\n${input.text}`);
+    return { sent: !input.sensitive, mode: 'log' };
   }
 
   try {
@@ -108,9 +109,9 @@ export async function sendMail(input: SendMailInput): Promise<{ sent: boolean; m
     return { sent: true, mode: 'smtp' };
   } catch (error) {
     console.error('[email] Failed to send:', error);
-    console.info(
-      `[email:fallback-log] to=${toList.join(',')} subject=${JSON.stringify(input.subject)}\n${input.text}`,
-    );
+    console.info(input.sensitive
+      ? `[email:fallback-log] sensitive email not sent to=${toList.join(',')} subject=${JSON.stringify(input.subject)}`
+      : `[email:fallback-log] to=${toList.join(',')} subject=${JSON.stringify(input.subject)}\n${input.text}`);
     return { sent: false, mode: 'log' };
   }
 }

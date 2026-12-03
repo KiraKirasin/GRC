@@ -64,9 +64,9 @@ export async function notifyUserCreated(opts: {
   companies: string[];
   temporaryPassword: string;
   createdBy?: string;
-}): Promise<void> {
+}): Promise<{ sent: boolean; mode: 'smtp' | 'log' }> {
   const companyList = opts.companies.length ? opts.companies.join(', ') : '—';
-  await sendTemplatedMail(opts.prisma, 'user_created', opts.toEmail, {
+  return sendTemplatedMail(opts.prisma, 'user_created', opts.toEmail, {
     toName: opts.toName,
     toEmail: opts.toEmail,
     role: opts.role,

@@ -49,7 +49,7 @@ export async function sendTemplatedMail(
   to: string | string[],
   vars: TemplateVars,
   locale: EmailLocale = 'uk',
-): Promise<void> {
+): Promise<{ sent: boolean; mode: 'smtp' | 'log' }> {
   const row = await prisma.emailTemplate.findFirst({ where: { process, locale, enabled: true } });
   const fallback = defaults[process][locale] || defaults[process].uk;
   const template = row || fallback;
@@ -69,7 +69,7 @@ export async function sendTemplatedMail(
       html += `<p>${copy.password}: <strong>${String(vars.temporaryPassword)}</strong></p><p>${copy.notice}</p>`;
     }
   }
-  await sendMail({ to, subject, text, html });
+  return sendMail({ to, subject, text, html, sensitive: process === 'user_created' });
 }
 
 export function defaultTemplateRows() {

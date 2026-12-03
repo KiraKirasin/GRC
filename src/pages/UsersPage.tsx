@@ -60,6 +60,7 @@ export default function UsersPage() {
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<AuthUser | null>(null);
   const [saving, setSaving] = useState(false);
+  const [resendingWelcome, setResendingWelcome] = useState(false);
   const [form, setForm] = useState(() => emptyForm(companyNames));
 
   const loadUsers = async () => {
@@ -166,7 +167,8 @@ export default function UsersPage() {
           setError(data.error || t('auth.createFailed'));
           return;
         }
-        setSuccess(t('auth.createSuccess'));
+        const data = await res.json().catch(() => ({}));
+        setSuccess(data.welcomeEmailSent ? t('auth.createSuccess') : t('auth.createSuccessEmailNotSent'));
       }
 
       await loadUsers();
@@ -188,6 +190,27 @@ export default function UsersPage() {
       return;
     }
     loadUsers();
+  };
+
+  const resendWelcome = async () => {
+    if (!editing || !window.confirm(t('auth.resendWelcomeConfirm', { email: editing.email }))) return;
+    setError('');
+    setSuccess('');
+    setResendingWelcome(true);
+    try {
+      const res = await apiFetch(`/api/users/${editing.id}/resend-welcome`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error || t('auth.resendWelcomeFailed'));
+        return;
+      }
+      setSuccess(t('auth.resendWelcomeSuccess', { email: editing.email }));
+      await loadUsers();
+    } catch {
+      setError(t('auth.resendWelcomeFailed'));
+    } finally {
+      setResendingWelcome(false);
+    }
   };
 
   const companyLabel = (c: string) => t(`auth.companies.${c}`, { defaultValue: c });
@@ -356,6 +379,15 @@ export default function UsersPage() {
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
                   />
                   <p className="text-xs text-gray-500 mt-1">{t('auth.adminPasswordResetHint')}</p>
+                  <button
+                    type="button"
+                    onClick={() => void resendWelcome()}
+                    disabled={resendingWelcome || !editing.active}
+                    className="mt-2 px-3 py-1.5 text-xs font-medium border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                  >
+                    {resendingWelcome ? t('common.loading') : t('auth.resendWelcome')}
+                  </button>
+                  {!editing.active && <p className="text-xs text-amber-700 mt-1">{t('auth.resendWelcomeInactive')}</p>}
                 </div>
               ) : (
                 <p className="text-xs text-gray-500">{t('auth.createSuccessEmailHint')}</p>
