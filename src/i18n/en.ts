@@ -1038,4 +1038,13 @@ export default {
     enabled: 'Enabled', disabled: 'Disabled', saved: 'Template saved.',
     loadFailed: 'Failed to load email templates.', saveFailed: 'Failed to save email template.',
   },
+  deleteUserConfirm: 'Delete user "{{name}}" ({{email}})? This action cannot be undone.',
+  deleteSuccess: 'User deleted',
+  deleteFailed: 'Failed to delete user',
+  sendControlOwnerEmail: 'Email control owner',
+  sendTaskOwnerEmail: 'Email task assignee',
+  controlOwnerEmailSent: 'Control assignment email sent to {{email}}',
+  controlOwnerEmailFailed: 'Could not send the control owner email',
+  taskOwnerEmailSent: 'Task assignment email sent to {{email}}',
+  taskOwnerEmailFailed: 'Could not send the task assignment email',
 };

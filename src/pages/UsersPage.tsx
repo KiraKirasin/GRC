@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiFetch } from '../lib/api';
-import { usePermission } from '../context/AuthContext';
+import { useAuth, usePermission } from '../context/AuthContext';
 import { useCompanyDirectory } from '../context/CompanyContext';
 import {
   ROLE_CAPABILITY_MATRIX,
@@ -52,6 +52,7 @@ function fromAccessMap(access: CompanyAccessMap | undefined, companies: string[]
 export default function UsersPage() {
   const { t } = useTranslation();
   const canManage = usePermission('users:manage');
+  const { user: currentUser } = useAuth();
   const { companyNames } = useCompanyDirectory();
   const [users, setUsers] = useState<AuthUser[]>([]);
   const [loading, setLoading] = useState(true);
@@ -62,6 +63,8 @@ export default function UsersPage() {
   const [saving, setSaving] = useState(false);
   const [resendingWelcome, setResendingWelcome] = useState(false);
   const [form, setForm] = useState(() => emptyForm(companyNames));
+  const [deleteTarget, setDeleteTarget] = useState<AuthUser | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const loadUsers = async () => {
     setLoading(true);
@@ -213,6 +216,38 @@ export default function UsersPage() {
     }
   };
 
+  const confirmDelete = (user: AuthUser) => {
+    setDeleteTarget(user);
+    setError('');
+  };
+
+  const cancelDelete = () => {
+    setDeleteTarget(null);
+    setError('');
+  };
+
+  const deleteUser = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setError('');
+    setSuccess('');
+    try {
+      const res = await apiFetch(`/api/users/${deleteTarget.id}`, { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error || t('auth.deleteFailed'));
+        return;
+      }
+      setDeleteTarget(null);
+      setSuccess(t('auth.deleteSuccess'));
+      await loadUsers();
+    } catch {
+      setError(t('auth.deleteFailed'));
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const companyLabel = (c: string) => t(`auth.companies.${c}`, { defaultValue: c });
 
   return (
@@ -317,6 +352,15 @@ export default function UsersPage() {
                         >
                           {u.active ? t('auth.deactivate') : t('auth.activate')}
                         </button>
+                        {u.id !== currentUser?.id && (
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(u)}
+                            className="px-2.5 py-1 text-xs font-medium rounded-lg text-red-600 border border-red-200 hover:bg-red-50"
+                          >
+                            {t('common.delete')}
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -452,6 +496,35 @@ export default function UsersPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {deleteTarget && (
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-6">
+            <h3 className="text-lg font-semibold text-gray-900">{t('common.delete')}</h3>
+            <p className="text-sm text-gray-600 mt-3">
+              {t('auth.deleteUserConfirm', { name: deleteTarget.name, email: deleteTarget.email })}
+            </p>
+            <div className="flex justify-end gap-2 mt-6">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                disabled={deleting}
+                className="px-4 py-2 text-sm text-gray-600"
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={() => void deleteUser()}
+                disabled={deleting}
+                className="px-4 py-2 text-sm bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:opacity-50"
+              >
+                {deleting ? t('common.loading') : t('common.delete')}
+              </button>
+            </div>
           </div>
         </div>
       )}

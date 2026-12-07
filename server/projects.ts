@@ -122,8 +122,34 @@ function normalizeMitigation(raw: unknown): {
   priority: string;
   status: string;
   taskId?: string;
+  taskIds: string[];
+  tasks: Array<{
+    taskId?: string;
+    title: string;
+    description: string;
+    category: string;
+    assignee: string;
+    dueDate: string;
+    priority: string;
+    status: string;
+  }>;
 } {
   const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const tasks = Array.isArray(o.tasks)
+    ? o.tasks.map((rawTask) => {
+        const task = rawTask && typeof rawTask === 'object' ? rawTask as Record<string, unknown> : {};
+        return {
+          ...(task.taskId ? { taskId: String(task.taskId) } : {}),
+          title: String(task.title || ''),
+          description: String(task.description || ''),
+          category: String(task.category || ''),
+          assignee: String(task.assignee || ''),
+          dueDate: String(task.dueDate || ''),
+          priority: String(task.priority || 'medium'),
+          status: String(task.status || 'remaining'),
+        };
+      })
+    : [];
   return {
     enabled: Boolean(o.enabled),
     title: String(o.title || ''),
@@ -133,6 +159,8 @@ function normalizeMitigation(raw: unknown): {
     dueDate: String(o.dueDate || ''),
     priority: String(o.priority || 'medium'),
     status: String(o.status || 'remaining'),
+    taskIds: Array.isArray(o.taskIds) ? o.taskIds.map(String).filter(Boolean) : [],
+    tasks,
     ...(o.taskId ? { taskId: String(o.taskId) } : {}),
   };
 }
@@ -1480,6 +1508,105 @@ export function registerProjectRoutes(app: Express, prisma: PrismaClient) {
     } catch (error) {
       console.error(error);
       res.status(500).json({ error: 'Failed to delete attachment' });
+    }
+  });
+
+  app.post('/api/projects/:id/controls/:controlId/send-owner-email', requirePermission('project-controls:write', 'project-controls:review'), async (req, res) => {
+    try {
+      const control = await prisma.projectControl.findFirst({
+        where: { id: req.params.controlId, projectId: req.params.id },
+      });
+      if (!control) return res.status(404).json({ error: 'Project control not found' });
+
+      const project = await prisma.project.findUnique({ where: { id: req.params.id } });
+      if (!project) return res.status(404).json({ error: 'Project not found' });
+
+      const owner = String(control.owner || '').trim();
+      if (!owner) return res.status(400).json({ error: 'Control owner is not assigned' });
+      const resolved = await resolveUserEmail(prisma, owner);
+      if (!resolved) return res.status(404).json({ error: 'Control owner is not an active system user' });
+
+      await notifyControlAssigned({
+        prisma,
+        toEmail: resolved.email,
+        toName: resolved.name,
+        controlCode: control.controlCode || '',
+        controlTitle: control.title,
+        projectId: project.id,
+        projectTitle: project.title,
+        assignedBy: req.user?.email || req.user?.name,
+      });
+
+      await auditFromRequest(prisma, req, {
+        category: 'security',
+        action: 'email',
+        severity: 'info',
+        success: true,
+        entityType: 'project_control',
+        entityId: control.id,
+        entityLabel: control.controlCode || control.title,
+        summary: `Sent control assignment email to ${resolved.email}`,
+        metadata: { projectId: project.id, template: 'control_assigned' },
+      });
+
+      res.json({ ok: true, email: resolved.email });
+    } catch (error) {
+      console.error('[email] Failed to send control owner assignment email', error);
+      res.status(500).json({ error: 'Failed to send control owner email' });
+    }
+  });
+
+  app.post('/api/projects/:id/controls/:controlId/send-task-email/:taskId', requirePermission('project-controls:write', 'project-controls:review'), async (req, res) => {
+    try {
+      const control = await prisma.projectControl.findFirst({
+        where: { id: req.params.controlId, projectId: req.params.id },
+      });
+      if (!control) return res.status(404).json({ error: 'Project control not found' });
+
+      const mitigation = normalizeMitigation(parseJsonObject(control.mitigation || '{}'));
+      const task = mitigation.tasks.find((item) => item.taskId === req.params.taskId)
+        || (mitigation.taskId === req.params.taskId
+          ? {
+              taskId: mitigation.taskId,
+              title: mitigation.title,
+              description: mitigation.description,
+              assignee: mitigation.assignee,
+              dueDate: mitigation.dueDate,
+            }
+          : undefined);
+      if (!task) return res.status(404).json({ error: 'Mitigation task not found' });
+
+      const assignee = String(task.assignee || '').trim();
+      if (!assignee) return res.status(400).json({ error: 'Task assignee is not assigned' });
+      const resolved = await resolveUserEmail(prisma, assignee);
+      if (!resolved) return res.status(404).json({ error: 'Task assignee is not an active system user' });
+
+      await notifyTaskAssigned({
+        prisma,
+        toEmail: resolved.email,
+        toName: resolved.name,
+        taskTitle: task.title,
+        taskDescription: task.description,
+        dueDate: task.dueDate,
+        taskUrl: `${process.env.APP_ORIGIN || 'http://localhost:5200'}/projects/${req.params.id}`,
+      });
+
+      await auditFromRequest(prisma, req, {
+        category: 'security',
+        action: 'email',
+        severity: 'info',
+        success: true,
+        entityType: 'project_control_task',
+        entityId: task.taskId || '',
+        entityLabel: task.title,
+        summary: `Sent task assignment email to ${resolved.email}`,
+        metadata: { projectId: req.params.id, controlId: control.id, template: 'task_assigned' },
+      });
+
+      res.json({ ok: true, email: resolved.email });
+    } catch (error) {
+      console.error('[email] Failed to send task assignment email', error);
+      res.status(500).json({ error: 'Failed to send task assignment email' });
     }
   });
 }

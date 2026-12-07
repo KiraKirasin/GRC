@@ -642,7 +642,7 @@ export function registerAuthRoutes(app: Express, prisma: PrismaClient) {
 
   app.post('/api/users/:id/resend-welcome', requirePermission('users:manage'), async (req, res) => {
     try {
-      const existing = await prisma.user.findUnique({ where: { id: req.params.id } });
+      const existing = await prisma.user.findUnique({ where: { id: String(req.params.id) } });
       if (!existing) return res.status(404).json({ error: 'User not found' });
       if (!existing.active) return res.status(400).json({ error: 'Activate the user before sending a welcome email' });
       if (!isEmailEnabled()) return res.status(503).json({ error: 'Email is not configured; password was not changed' });
@@ -695,7 +695,7 @@ export function registerAuthRoutes(app: Express, prisma: PrismaClient) {
   app.patch('/api/users/:id', requirePermission('users:manage'), async (req, res) => {
     try {
       const body = req.body;
-      const existing = await prisma.user.findUnique({ where: { id: req.params.id } });
+      const existing = await prisma.user.findUnique({ where: { id: String(req.params.id) } });
       if (!existing) return res.status(404).json({ error: 'User not found' });
 
       const beforeAccess = parseCompanyAccess(existing.companies, existing.role);
@@ -743,7 +743,7 @@ export function registerAuthRoutes(app: Express, prisma: PrismaClient) {
       }
 
       const user = await prisma.user.update({
-        where: { id: req.params.id },
+        where: { id: String(req.params.id) },
         data,
       });
 
@@ -783,6 +783,37 @@ export function registerAuthRoutes(app: Express, prisma: PrismaClient) {
     } catch (error) {
       console.error(error);
       res.status(500).json({ error: 'Failed to update user' });
+    }
+  });
+
+  app.delete('/api/users/:id', requirePermission('users:manage'), async (req, res) => {
+    try {
+      const existing = await prisma.user.findUnique({ where: { id: String(req.params.id) } });
+      if (!existing) return res.status(404).json({ error: 'User not found' });
+      if (req.user?.id === existing.id) {
+        return res.status(400).json({ error: 'You cannot delete your own account' });
+      }
+
+      await prisma.user.delete({ where: { id: existing.id } });
+
+      await auditFromRequest(prisma, req, {
+        category: 'security',
+        action: 'delete',
+        severity: 'warning',
+        entityType: 'user',
+        entityId: existing.id,
+        entityLabel: existing.email,
+        summary: `Deleted user ${existing.name} (${existing.email})`,
+        changes: {
+          active: { from: existing.active, to: false },
+          deleted: { from: false, to: true },
+        },
+      });
+
+      res.json({ ok: true });
+    } catch (error) {
+      console.error(error);
+      res.status(500).json({ error: 'Failed to delete user' });
     }
   });
 }
