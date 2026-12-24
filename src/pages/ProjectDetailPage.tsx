@@ -201,40 +201,6 @@ export default function ProjectDetailPage() {
       .finally(() => setAddLibraryLoading(false));
   }, [showAddControl, addMode, addFwName, projectControls]);
 
-  const sendControlOwnerEmail = async () => {
-    if (!editingControl) return;
-    setSendingControlEmail(true);
-    setControlEmailMessage('');
-    try {
-      const res = await apiFetch(`/api/projects/${project.id}/controls/${editingControl.id}/send-owner-email`, { method: 'POST' });
-      const data = await res.json().catch(() => ({}));
-      setControlEmailMessage(res.ok
-        ? t('projects.controlOwnerEmailSent', { email: data.email })
-        : (data.error || t('projects.controlOwnerEmailFailed')));
-    } catch {
-      setControlEmailMessage(t('projects.controlOwnerEmailFailed'));
-    } finally {
-      setSendingControlEmail(false);
-    }
-  };
-
-  const sendMitigationTaskEmail = async (task: ControlMitigationTask) => {
-    if (!editingControl || !task.taskId) return;
-    setSendingTaskEmailId(task.taskId);
-    setControlEmailMessage('');
-    try {
-      const res = await apiFetch(`/api/projects/${project.id}/controls/${editingControl.id}/send-task-email/${task.taskId}`, { method: 'POST' });
-      const data = await res.json().catch(() => ({}));
-      setControlEmailMessage(res.ok
-        ? t('projects.taskOwnerEmailSent', { email: data.email })
-        : (data.error || t('projects.taskOwnerEmailFailed')));
-    } catch {
-      setControlEmailMessage(t('projects.taskOwnerEmailFailed'));
-    } finally {
-      setSendingTaskEmailId(null);
-    }
-  };
-
   if (projectsLoading) {
     return (
       <div className="text-center py-16">
@@ -1191,6 +1157,40 @@ export default function ProjectDetailPage() {
                               <th className="py-2.5 px-3 font-medium">{t('controls.title_')}</th>
                               <th className="py-2.5 px-3 font-medium">{t('common.owner')}</th>
                               <th className="py-2.5 px-3 font-medium">{t('controls.evidence')}</th>
+                              <th className="py-2.5 px-3 font-medium">{t('common.status')}</th>
+                              <th className="py-2.5 px-3 font-medium">{t('common.actions')}</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {items.map(c => (
+                              <tr key={c.id} className="border-b border-gray-50 hover:bg-gray-50/80">
+                                <td className="py-2 px-3 font-mono text-xs">{c.controlCode || '—'}</td>
+                                <td className="py-2 px-3 font-medium text-gray-900 max-w-xs">
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleControlDetails(c.id)}
+                                      className={`text-left ${expandedControlId === c.id ? 'whitespace-normal break-words' : 'truncate'}`}
+                                      title={t('projects.expandControl')}
+                                    >
+                                      {controlLabel(c)}
+                                    </button>
+                                    {expandedControlId === c.id && (
+                                      <div className="mt-1 space-y-1 text-xs text-gray-500 whitespace-normal break-words">
+                                        {c.description && <p>{c.description}</p>}
+                                        {c.organizationDescription && <p>{c.organizationDescription}</p>}
+                                      </div>
+                                    )}
+                                    {c.mitigation?.enabled && (
+                                      <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-medium">MA</span>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="py-2 px-3 text-gray-600">{c.owner || '—'}</td>
+                                <td className="py-2 px-3 text-xs text-gray-500">{c.evidence.length + c.evidenceLinks.length + c.attachments.length || '—'}</td>
+                                <td className="py-2 px-3">
+                                  <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${controlStatusColors[c.status] || 'bg-gray-100 text-gray-700'}`}>
+                                    {t(`controls.statuses.${c.status}`)}
                                   </span>
                                 </td>
                                 <td className="py-2 px-3">
@@ -1351,9 +1351,12 @@ export default function ProjectDetailPage() {
                         {collapsed ? '▸' : '▾'}
                       </span>
                       <span className="font-semibold text-gray-900">{domainLabel(domain)}</span>
+                      <span className="text-xs text-gray-500 bg-white border border-gray-200 px-2 py-0.5 rounded-full">
+                        {t('projects.domainControls', { count: items.length })}
+                      </span>
                     </button>
                     {!collapsed && (
-                      <div className="p-3 space-y-2 border-t border-gray-100">
+                      <div className="p-3 border-t border-gray-200">
                         {items.map(c => {
                           const hasEvidence = controlHasEvidence(c);
                           return (
@@ -1481,7 +1484,7 @@ export default function ProjectDetailPage() {
                       </div>
                       {(c.systemIds?.length ?? 0) > 0 && (
                         <div className="flex flex-wrap gap-1 mt-1">
-                                                   {c.systemIds.map((sid) => {
+                          {c.systemIds.map((sid) => {
                             const sys = projectSystems.find((s) => s.id === sid);
                             return sys ? (
                               <span key={sid} className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
@@ -1743,7 +1746,7 @@ export default function ProjectDetailPage() {
                               type="checkbox"
                               checked={items.includes(c.title)}
                               onChange={() => handleToggleControl(c.title)}
-                              className="rounded border-gray-300 shrink-0"
+                              className="rounded border-gray-300 text-brand-600 focus:ring-brand-500"
                             />
                             <span className="truncate">{controlLabel(c)}</span>
                           </label>
@@ -1850,7 +1853,7 @@ export default function ProjectDetailPage() {
                         <span className={`inline-block px-1.5 py-0.5 rounded text-xs font-medium ${findingSeverityColors[f.severity]}`}>{f.severity}</span>
                         <select
                           value={f.status}
-                          onChange={e => updateProjectFinding(project.id, f.id, { status: e.target.value })}
+                          onChange={e => updateProjectFinding(project.id, f.id, { status: e.target.value as any })}
                           className={`inline-block px-1.5 py-0.5 rounded text-xs font-medium border-0 ${findingStatusColors[f.status]}`}
                         >
                           <option value="open">Open</option>
@@ -2737,7 +2740,7 @@ export default function ProjectDetailPage() {
                             <span className="text-sm font-medium text-gray-800 truncate block">📎 {att.name}</span>
                           )}
                           <span className="text-xs text-gray-400">
-                            {[formatFileSize(att.size), att.uploadedAt ? new Date(att.uploadedAt).toLocaleString() : ''].filter(Boolean).join(' · ')}
+                            {formatFileSize(att.size)}
                           </span>
                         </div>
                         {canAttach && (
@@ -2792,34 +2795,34 @@ export default function ProjectDetailPage() {
                       <button
                         type="button"
                         onClick={() => { setShowAddEvidenceRow(false); setNewEvidenceValue(''); setNewEvidenceComment(''); }}
-                        className="px-3 py-1.5 text-xs text-gray-600"
+                                               className="px-3 py-1.5 text-xs text-gray-600"
                       >
                         {t('common.cancel')}
                       </button>
-                      {newEvidenceType === 'link' ? (
-                        <button
-                          type="button"
-                          disabled={!newEvidenceValue.trim()}
-                          onClick={addEvidenceLinkRow}
-                          className="px-3 py-1.5 text-xs bg-brand-600 text-white rounded hover:bg-brand-700 disabled:opacity-50"
-                        >
-                          {t('common.add')}
-                        </button>
-                      ) : canAttach ? (
-                        <label className="px-3 py-1.5 text-xs bg-brand-600 text-white rounded hover:bg-brand-700 cursor-pointer">
-                          {uploadingFiles ? t('projects.uploading') : t('projects.chooseFile')}
-                          <input
-                            type="file"
-                            multiple
-                            className="hidden"
-                            disabled={uploadingFiles}
-                            onChange={e => {
-                              void uploadControlFiles(e.target.files, newEvidenceComment);
-                              e.target.value = '';
-                            }}
-                          />
-                        </label>
-                      ) : null}
+                        {newEvidenceType === 'link' ? (
+                          <button
+                            type="button"
+                            disabled={!newEvidenceValue.trim()}
+                            onClick={addEvidenceLinkRow}
+                            className="px-3 py-1.5 text-xs bg-brand-600 text-white rounded hover:bg-brand-700 disabled:opacity-50"
+                          >
+                            {t('common.add')}
+                          </button>
+                        ) : canAttach ? (
+                          <label className="px-3 py-1.5 text-xs bg-brand-600 text-white rounded hover:bg-brand-700 cursor-pointer">
+                            {uploadingFiles ? t('projects.uploading') : t('projects.chooseFile')}
+                            <input
+                              type="file"
+                              multiple
+                              className="hidden"
+                              disabled={uploadingFiles}
+                              onChange={e => {
+                                void uploadControlFiles(e.target.files, newEvidenceComment);
+                                e.target.value = '';
+                              }}
+                            />
+                          </label>
+                        ) : null}
                     </div>
                   </div>
                 ) : (

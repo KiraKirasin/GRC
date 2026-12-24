@@ -7,6 +7,10 @@ import AssigneeInput from '../components/AssigneeInput';
 import { useCompanyDirectory } from '../context/CompanyContext';
 import {
   CONTROL_FRAMEWORKS,
+  COMPLIANCE_MANAGEMENT_METHODS,
+  COMPLIANCE_RISK_CATEGORIES,
+  COMPLIANCE_RISK_PROCESSES,
+  COMPLIANCE_RISK_SUBCATEGORIES,
   EMPTY_RISK_ACCEPTANCE,
   FRAMEWORKS,
   RISK_BUSINESS_UNITS,
@@ -25,6 +29,7 @@ import {
   getRiskLevelColor,
   getRiskLevelLabel,
   nextRiskCode,
+  nextComplianceRiskCode,
   normalizeRiskItem,
 } from '../types';
 
@@ -75,6 +80,23 @@ function emptyForm(riskCode = ''): RiskFormState {
     frameworkMappings: [] as RiskFrameworkMapping[],
     acceptance: { ...EMPTY_RISK_ACCEPTANCE },
     notes: '',
+    registerType: 'general' as 'general' | 'compliance',
+    discoveryDate: '',
+    occurrenceDate: '',
+    complianceSubcategory: '',
+    process: '',
+    managementMethod: '',
+    managementReason: '',
+    operationalRiskRegistered: false,
+    nbuFlag: false,
+    resolutionDate: '',
+    lossType: '' as '' | 'potential' | 'real',
+    controlLevel: 1,
+    reassessmentReason: '',
+    reassessmentDate: '',
+    confidential: false,
+    monitoring: '',
+    attachments: [] as string[],
   };
   return {
     ...base,
@@ -161,6 +183,17 @@ function LikertRow({
   );
 }
 
+function complianceRiskLabel(score: number) {
+  if (score <= 2) return { label: 'Низький', color: 'bg-green-100 text-green-800' };
+  if (score <= 5) return { label: 'Середній', color: 'bg-yellow-100 text-yellow-800' };
+  if (score <= 9) return { label: 'Високий', color: 'bg-orange-100 text-orange-800' };
+  return { label: 'Значний', color: 'bg-red-100 text-red-800' };
+}
+
+function complianceResidualScore(inherentScore: number, controlLevel: number) {
+  return Math.max(1, Math.ceil(inherentScore / controlLevel));
+}
+
 export default function RiskRegister() {
   const { t } = useTranslation();
   const { companyNames } = useCompanyDirectory();
@@ -179,6 +212,7 @@ export default function RiskRegister() {
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
   const [controlQuery, setControlQuery] = useState('');
   const [mitigationQuery, setMitigationQuery] = useState('');
+  const [activeRegister, setActiveRegister] = useState<'general' | 'compliance'>('general');
 
   const isEditing = !!editingId;
 
@@ -195,7 +229,8 @@ export default function RiskRegister() {
       r.assets.toLowerCase().includes(q);
     const matchesCat = !filterCat || r.category === filterCat;
     const matchesStatus = !filterStatus || r.status === filterStatus;
-    return matchesSearch && matchesCat && matchesStatus;
+    const matchesRegister = (r.registerType || 'general') === activeRegister;
+    return matchesSearch && matchesCat && matchesStatus && matchesRegister;
   });
 
   const controlSuggestions = useMemo(() => {
@@ -225,7 +260,12 @@ export default function RiskRegister() {
   }, [controls, mitigationQuery]);
 
   const openAdd = () => {
-    setForm(emptyForm(nextRiskCode(risks)));
+    if (activeRegister === 'compliance') {
+      const today = new Date().toISOString().slice(0, 10);
+      setForm({ ...emptyForm(nextComplianceRiskCode(risks, today)), registerType: 'compliance', createdDate: today, status: 'open' });
+    } else {
+      setForm(emptyForm(nextRiskCode(risks)));
+    }
     setEditingId(null);
     setControlQuery('');
     setMitigationQuery('');
@@ -236,6 +276,7 @@ export default function RiskRegister() {
     const n = normalizeRiskItem(r);
     setForm({
       riskCode: n.riskCode,
+      registerType: n.registerType,
       title: n.title,
       assets: n.assets,
       category: n.category,
@@ -262,6 +303,22 @@ export default function RiskRegister() {
       frameworkMappings: n.frameworkMappings,
       acceptance: { ...n.acceptance },
       notes: n.notes,
+      discoveryDate: n.discoveryDate,
+      occurrenceDate: n.occurrenceDate,
+      complianceSubcategory: n.complianceSubcategory,
+      process: n.process,
+      managementMethod: n.managementMethod,
+      managementReason: n.managementReason,
+      operationalRiskRegistered: n.operationalRiskRegistered,
+      nbuFlag: n.nbuFlag,
+      resolutionDate: n.resolutionDate,
+      lossType: n.lossType,
+      controlLevel: n.controlLevel,
+      reassessmentReason: n.reassessmentReason,
+      reassessmentDate: n.reassessmentDate,
+      confidential: n.confidential,
+      monitoring: n.monitoring,
+      attachments: n.attachments,
       criterionId: n.criterionId,
     });
     setEditingId(r.id);
@@ -333,7 +390,7 @@ export default function RiskRegister() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.title.trim()) return;
+    if (form.registerType !== 'compliance' && !form.title.trim()) return;
 
     if (isEditing && editingId) {
       const withTasks = syncMitigationTasks(
@@ -451,6 +508,19 @@ export default function RiskRegister() {
         >
           + {t('riskRegister.addRisk')}
         </button>
+      </div>
+
+      <div className="flex gap-2 mb-4 border-b border-gray-200">
+        <button
+          type="button"
+          onClick={() => setActiveRegister('general')}
+          className={`px-4 py-2 text-sm font-medium border-b-2 ${activeRegister === 'general' ? 'border-brand-600 text-brand-700' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+        >Загальні ризики</button>
+        <button
+          type="button"
+          onClick={() => setActiveRegister('compliance')}
+          className={`px-4 py-2 text-sm font-medium border-b-2 ${activeRegister === 'compliance' ? 'border-brand-600 text-brand-700' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+        >Комплаєнс-ризики</button>
       </div>
 
       <div className="flex flex-wrap gap-3 mb-4">
@@ -620,6 +690,7 @@ export default function RiskRegister() {
             <div className="overflow-y-auto flex-1 px-6 py-4">
             <form onSubmit={handleSubmit} className="space-y-6" id="risk-card-form">
               {/* 1. Identity */}
+              {form.registerType !== 'compliance' && (
               <section className="space-y-3">
                 <h4 className="text-sm font-semibold text-gray-800 border-b border-gray-100 pb-1">{t('riskRegister.sectionIdentity')}</h4>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -669,7 +740,6 @@ export default function RiskRegister() {
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">{t('riskRegister.riskOwner')}</label>
-                    <AssigneeInput value={form.riskOwner} onChange={riskOwner => setForm({ ...form, riskOwner })} />
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">{t('riskRegister.technicalOwner')}</label>
@@ -685,8 +755,10 @@ export default function RiskRegister() {
                   </div>
                 </div>
               </section>
+              )}
 
               {/* Description statement */}
+              {form.registerType !== 'compliance' && (
               <section className="space-y-3">
                 <h4 className="text-sm font-semibold text-gray-800 border-b border-gray-100 pb-1">{t('riskRegister.sectionDescription')}</h4>
                 <p className="text-xs text-gray-500">{t('riskRegister.descriptionHint')}</p>
@@ -760,6 +832,7 @@ export default function RiskRegister() {
                   </button>
                 </div>
               </section>
+              )}
 
               {/* 2. Inherent */}
               <section>
@@ -1043,6 +1116,7 @@ export default function RiskRegister() {
               </section>
 
               {/* 6. Residual */}
+              {form.registerType !== 'compliance' && (
               <section>
                 <h4 className="text-sm font-semibold text-gray-800 border-b border-gray-100 pb-1 mb-3">{t('riskRegister.residualAssessment')}</h4>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1053,6 +1127,7 @@ export default function RiskRegister() {
                   <ScoreTable likelihood={form.residualLikelihood} impact={form.residualImpact} t={(k) => t(k)} />
                 </div>
               </section>
+              )}
 
               {/* 7. Acceptance */}
               <section className="space-y-3">
@@ -1117,15 +1192,167 @@ export default function RiskRegister() {
                 </div>
               </section>
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">{t('riskRegister.notes')}</label>
-                <textarea
-                  value={form.notes}
-                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
-                  rows={2}
-                />
-              </div>
+              {form.registerType === 'compliance' && (
+                <section className="space-y-4">
+                  <h4 className="text-sm font-semibold text-gray-800 border-b border-gray-100 pb-1">Картка комплаєнс-ризику / інциденту КР</h4>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Реєстраційний номер інциденту КР *</label>
+                      <input required type="text" value={form.riskCode} onChange={(e) => setForm({ ...form, riskCode: e.target.value })} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm font-mono" />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Назва ризику</label>
+                      <input type="text" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm" />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Дата реєстрації (Комплаєнс) *</label>
+                      <input required type="date" max={new Date().toISOString().slice(0, 10)} value={form.createdDate} onChange={(e) => { const date = e.target.value; setForm({ ...form, createdDate: date, riskCode: isEditing ? form.riskCode : nextComplianceRiskCode(risks, date) }); }} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm" />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Дата виявлення повідомлювачем *</label>
+                      <input required type="date" max={form.createdDate || new Date().toISOString().slice(0, 10)} value={form.discoveryDate} onChange={(e) => setForm({ ...form, discoveryDate: e.target.value })} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm" />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Дата виникнення інциденту</label>
+                      <input type="date" max={form.discoveryDate || form.createdDate} value={form.occurrenceDate} onChange={(e) => setForm({ ...form, occurrenceDate: e.target.value })} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm" />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Повідомлювачі ДКК про інцидент *</label>
+                      <select required value={form.businessUnit} onChange={(e) => setForm({ ...form, businessUnit: e.target.value, nbuFlag: e.target.value === 'НБУ' ? true : form.nbuFlag })} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm">
+                        <option value="">—</option>
+                        {[...RISK_BUSINESS_UNITS, 'НБУ', 'ДПС', 'Мінфін', 'Інше'] .map((u) => <option key={u} value={u}>{u}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Категорія КР *</label>
+                      <select required value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value, complianceSubcategory: '' })} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm">
+                        <option value="">—</option>
+                        {COMPLIANCE_RISK_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Підкатегорія КР *</label>
+                      <select required value={form.complianceSubcategory} onChange={(e) => setForm({ ...form, complianceSubcategory: e.target.value })} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm">
+                        <option value="">—</option>
+                        {(COMPLIANCE_RISK_SUBCATEGORIES[form.category] || []).map((s) => <option key={s} value={s}>{s}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Процес *</label>
+                      <select required value={form.process} onChange={(e) => setForm({ ...form, process: e.target.value })} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm">
+                        <option value="">—</option>
+                        {COMPLIANCE_RISK_PROCESSES.map((p) => <option key={p} value={p}>{p}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Статус інциденту *</label>
+                      <select required value={form.status === 'closed' ? 'closed' : 'open'} onChange={(e) => setForm({ ...form, status: e.target.value as RiskStatus, resolutionDate: e.target.value === 'open' ? '' : form.resolutionDate })} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm">
+                        <option value="open">Відкритий</option>
+                        <option value="closed">Закритий</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Моніторинг</label>
+                      <input type="text" value={form.monitoring} onChange={(e) => setForm({ ...form, monitoring: e.target.value })} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm" />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Опис інциденту КР *</label>
+                    <textarea required rows={4} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm" />
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Метод управління КР *</label>
+                      <select required value={form.managementMethod} onChange={(e) => setForm({ ...form, managementMethod: e.target.value })} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm">
+                        <option value="">—</option>
+                        {COMPLIANCE_MANAGEMENT_METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
+                      </select>
+                    </div>
+                    {form.managementMethod === 'Прийняття' && (
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">Причина прийняття ризику *</label>
+                        <textarea required rows={2} value={form.managementReason} onChange={(e) => setForm({ ...form, managementReason: e.target.value })} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm" />
+                      </div>
+                    )}
+                    <label className="flex items-center gap-2 text-sm text-gray-700">
+                      <input type="checkbox" checked={form.operationalRiskRegistered} onChange={(e) => setForm({ ...form, operationalRiskRegistered: e.target.checked })} /> Реєстрація в базі подій ОР
+                    </label>
+                    <label className="flex items-center gap-2 text-sm text-gray-700">
+                      <input type="checkbox" checked={form.nbuFlag} onChange={(e) => setForm({ ...form, nbuFlag: e.target.checked })} /> Ознака «НБУ»
+                    </label>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Дата вирішення / закриття *</label>
+                      <input required={form.status === 'closed'} disabled={form.status !== 'closed'} type="date" min={form.createdDate} value={form.resolutionDate} onChange={(e) => setForm({ ...form, resolutionDate: e.target.value })} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm disabled:bg-gray-100" />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-gray-50 p-3 rounded-lg">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Вид втрат *</label>
+                      <select required value={form.lossType} onChange={(e) => setForm({ ...form, lossType: e.target.value as '' | 'potential' | 'real' })} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm">
+                        <option value="">—</option><option value="potential">Потенційні</option><option value="real">Реальні</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Сума втрат / Вплив (1–4) *</label>
+                      <LikertRow label="Рівень втрат" value={form.inherentImpact} onChange={(v) => setForm({ ...form, inherentImpact: v })} />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Ймовірність реалізації (1–4) *</label>
+                      <LikertRow label="Ймовірність" value={form.inherentLikelihood} onChange={(v) => setForm({ ...form, inherentLikelihood: v })} />
+                    </div>
+                  </div>
+
+                  {(() => {
+                    const inherentScore = form.inherentLikelihood * form.inherentImpact;
+                    const residualScore = complianceResidualScore(inherentScore, form.controlLevel);
+                    const inherent = complianceRiskLabel(inherentScore);
+                    const residual = complianceRiskLabel(residualScore);
+                    return (
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <div className="p-3 rounded-lg border"><div className="text-xs text-gray-500">Рівень вхідного КР</div><span className={`inline-block mt-1 px-2 py-1 rounded text-sm ${inherent.color}`}>{inherent.label}</span></div>
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 mb-1">Рівень контролю КР (1–4)</label>
+                          <LikertRow label="Рівень контролю" value={form.controlLevel} onChange={(v) => setForm({ ...form, controlLevel: v })} />
+                        </div>
+                        <div className="p-3 rounded-lg border"><div className="text-xs text-gray-500">Рівень залишкового КР</div><span className={`inline-block mt-1 px-2 py-1 rounded text-sm ${residual.color}`}>{residual.label}</span></div>
+                      </div>
+                    );
+                  })()}
+
+                  <div className="rounded-lg border border-gray-200 p-3 space-y-3">
+                    <h5 className="text-sm font-semibold text-gray-800">Переоцінка КР</h5>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">Підстава переоцінки *</label>
+                        <textarea required rows={2} value={form.reassessmentReason} onChange={(e) => setForm({ ...form, reassessmentReason: e.target.value })} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm" />
+                      </div>
+                      <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">Дата переоцінки *</label>
+                        <input required type="date" min={form.createdDate} value={form.reassessmentDate} onChange={(e) => setForm({ ...form, reassessmentDate: e.target.value })} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm" />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <label className="flex items-center gap-2 text-sm text-gray-700">
+                      <input type="checkbox" checked={form.confidential} onChange={(e) => setForm({ ...form, confidential: e.target.checked })} /> Конфіденційно
+                    </label>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-1">Коментар</label>
+                      <textarea rows={3} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm" />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Вкладення</label>
+                    <input type="file" multiple accept=".msg,.pdf,.doc,.docx,.xls,.xlsx,image/*" onChange={(e) => setForm({ ...form, attachments: Array.from(e.target.files || []).map((f) => f.name) })} className="block w-full text-sm text-gray-600" />
+                    {form.attachments.length > 0 && <p className="text-xs text-gray-500 mt-1">{form.attachments.join(', ')}</p>}
+                  </div>
+                </section>
+              )}
 
               <div className="flex justify-end gap-3 pt-2 sticky bottom-0 bg-white pb-1">
                 <button

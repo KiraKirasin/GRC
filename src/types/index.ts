@@ -61,10 +61,13 @@ export const EMPTY_RISK_ACCEPTANCE: RiskAcceptance = {
   exception: '',
 };
 
+export type RiskRegisterType = 'general' | 'compliance';
+
 export interface RiskItem {
   id: string;
   /** Display ID e.g. RISK-2026-0001 */
   riskCode: string;
+  registerType: RiskRegisterType;
   title: string;
   assets: string;
   category: string;
@@ -94,6 +97,23 @@ export interface RiskItem {
   frameworkMappings: RiskFrameworkMapping[];
   acceptance: RiskAcceptance;
   notes: string;
+  // Compliance-risk incident card fields
+  discoveryDate: string;
+  occurrenceDate: string;
+  complianceSubcategory: string;
+  process: string;
+  managementMethod: string;
+  managementReason: string;
+  operationalRiskRegistered: boolean;
+  nbuFlag: boolean;
+  resolutionDate: string;
+  lossType: 'potential' | 'real' | '';
+  controlLevel: number;
+  reassessmentReason: string;
+  reassessmentDate: string;
+  confidential: boolean;
+  monitoring: string;
+  attachments: string[];
   /** Legacy criteria-matrix link (optional) */
   criterionId?: number;
   /** @deprecated use riskOwner */
@@ -104,7 +124,7 @@ export interface RiskItem {
   updatedAt: string;
 }
 
-export type RiskStatus = 'identified' | 'assessing' | 'mitigating' | 'accepted' | 'monitoring';
+export type RiskStatus = 'identified' | 'assessing' | 'mitigating' | 'accepted' | 'monitoring' | 'open' | 'closed';
 
 export type RiskDescriptionTemplate = 'short' | 'formal';
 
@@ -194,6 +214,7 @@ export function normalizeRiskItem(raw: Partial<RiskItem> & { id?: string }): Ris
   return {
     id: raw.id || genRiskEntityId(),
     riskCode: raw.riskCode || '',
+    registerType: raw.registerType === 'compliance' ? 'compliance' : 'general',
     title: raw.title || '',
     assets,
     category: raw.category || '',
@@ -220,6 +241,23 @@ export function normalizeRiskItem(raw: Partial<RiskItem> & { id?: string }): Ris
     frameworkMappings: Array.isArray(raw.frameworkMappings) ? raw.frameworkMappings : [],
     acceptance,
     notes: raw.notes || raw.treatmentPlan || '',
+    // Compliance-risk incident card fields
+    discoveryDate: raw.discoveryDate || '',
+    occurrenceDate: raw.occurrenceDate || '',
+    complianceSubcategory: raw.complianceSubcategory || '',
+    process: raw.process || '',
+    managementMethod: raw.managementMethod || '',
+    managementReason: raw.managementReason || '',
+    operationalRiskRegistered: Boolean(raw.operationalRiskRegistered),
+    nbuFlag: Boolean(raw.nbuFlag),
+    resolutionDate: raw.resolutionDate || '',
+    lossType: raw.lossType === 'potential' || raw.lossType === 'real' ? raw.lossType : '',
+    controlLevel: Number(raw.controlLevel) >= 1 && Number(raw.controlLevel) <= 4 ? Number(raw.controlLevel) : 1,
+    reassessmentReason: raw.reassessmentReason || '',
+    reassessmentDate: raw.reassessmentDate || '',
+    confidential: Boolean(raw.confidential),
+    monitoring: raw.monitoring || '',
+    attachments: Array.isArray(raw.attachments) ? raw.attachments : [],
     criterionId: raw.criterionId,
     createdAt,
     updatedAt: raw.updatedAt || createdAt,
@@ -671,7 +709,6 @@ export interface ControlAttachment {
   storedName: string;
   size: number;
   mimeType: string;
-  uploadedAt: string;
 }
 
 export interface ControlMitigationTask {
@@ -919,5 +956,32 @@ export function compareDomainsByStandard(a: string, b: string): number {
     return (iIsoA === -1 ? 1000 : iIsoA) - (iIsoB === -1 ? 1000 : iIsoB);
   }
   return a.localeCompare(b);
+}
+
+// --- Compliance Risks ---
+
+export const COMPLIANCE_RISK_CATEGORIES = ['Регуляторний КР', 'Поведінка (етика)', 'Репутаційний КР'] as const;
+
+export const COMPLIANCE_RISK_SUBCATEGORIES: Record<string, readonly string[]> = {
+  'Регуляторний КР': ['Порушення фінансового моніторингу', 'Порушення валютного нагляду', 'Порушення платіжного законодавства', 'Інше регуляторне порушення'],
+  'Поведінка (етика)': ['Конфлікт інтересів', 'Корупційний ризик', 'Порушення внутрішньої етики', 'Інше'],
+  'Репутаційний КР': ['Скарги клієнтів', 'Негативне висвітлення', 'Порушення клієнтських зобов’язань', 'Інше'],
+};
+
+export const COMPLIANCE_RISK_PROCESSES = ['-', 'Фінансовий моніторинг', 'Грошові перекази', 'Валютний нагляд', 'Еквайринг', 'Інший процес'] as const;
+
+export const COMPLIANCE_MANAGEMENT_METHODS = ['Пом’якшення або зниження', 'Прийняття', 'Передання', 'Уникнення'] as const;
+
+export function nextComplianceRiskCode(existing: { riskCode?: string }[], registrationDate = new Date().toISOString().slice(0, 10)): string {
+  const [year, month, day] = registrationDate.split('-');
+  const prefix = `КР-${day}-${month}/${year}-`;
+  let max = 0;
+  for (const r of existing) {
+    const code = r.riskCode || '';
+    if (!code.startsWith(prefix)) continue;
+    const n = Number(code.slice(prefix.length));
+    if (Number.isFinite(n) && n > max) max = n;
+  }
+  return `${prefix}${max + 1}`;
 }
 
