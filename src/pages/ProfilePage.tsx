@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '../context/AuthContext';
 import { apiFetch } from '../lib/api';
 import {
-  COMPANIES,
   PERMISSIONS,
   ROLE_CAPABILITY_MATRIX,
   companyNamesFromAccess,
@@ -22,6 +21,7 @@ function capabilityCell(value: boolean | string, t: (k: string) => string) {
   if (value === 'review') return <span className="text-xs text-brand-700">{t('auth.cap.review')}</span>;
   if (value === 'ownControls') return <span className="text-xs text-brand-700">{t('auth.cap.ownControls')}</span>;
   if (value === 'ownControlsEdit') return <span className="text-xs text-brand-700">{t('auth.cap.ownControlsEdit')}</span>;
+  if (value === 'controlsPoliciesTasks') return <span className="text-xs text-brand-700">{t('auth.cap.controlsPoliciesTasks')}</span>;
   return <span className="text-xs text-gray-500">{String(value)}</span>;
 }
 
@@ -121,7 +121,7 @@ export default function ProfilePage() {
           <p className="text-sm text-gray-400 italic">{t('auth.noCompanyAccess')}</p>
         ) : (
           <ul className="space-y-2">
-            {COMPANIES.filter((c) => access[c]).map((company) => (
+            {companies.map((company) => (
               <li key={company} className="flex items-center justify-between text-sm bg-gray-50 rounded-lg px-3 py-2">
                 <span className="text-gray-800">{t(`auth.companies.${company}`, company)}</span>
                 <span className="capitalize text-xs font-medium text-brand-700 bg-brand-50 px-2 py-0.5 rounded">

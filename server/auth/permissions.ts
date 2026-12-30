@@ -17,25 +17,26 @@ export const COMPANIES = [
   'NovaPay EU UAB',
 ] as const;
 
-export type CompanyName = (typeof COMPANIES)[number];
+export type CompanyName = string;
 
 /** Per-company role assignment. Missing key = no access. */
 export type CompanyAccessMap = Partial<Record<CompanyName, UserRole>>;
 
 export const PERMISSIONS = {
   'app:read': ['admin', 'auditor', 'approver', 'implementer', 'reviewer', 'control_owner', 'app_manager'],
-  'controls:write': ['admin', 'approver', 'implementer'],
-  'controls:delete': ['admin', 'approver'],
-  'controls:approve': ['admin', 'approver'],
-  'controls:review': ['admin', 'reviewer'],
+  'controls:write': ['admin', 'approver', 'implementer', 'auditor'],
+  'controls:delete': ['admin', 'approver', 'auditor'],
+  'controls:approve': ['admin', 'approver', 'auditor'],
+  'controls:review': ['admin', 'reviewer', 'auditor'],
   'projects:write': ['admin', 'approver', 'implementer'],
   'projects:delete': ['admin', 'approver'],
-  'project-controls:write': ['admin', 'implementer', 'approver', 'control_owner'],
-  'project-controls:review': ['admin', 'reviewer', 'approver'],
-  'project-controls:attachments': ['admin', 'implementer', 'control_owner'],
-  'project-controls:approve': ['admin', 'approver'],
-  'tasks:write': ['admin', 'implementer', 'approver'],
-  'policies:write': ['admin', 'approver', 'implementer'],
+  'project-controls:write': ['admin', 'implementer', 'approver', 'control_owner', 'auditor'],
+  'project-controls:review': ['admin', 'reviewer', 'approver', 'auditor'],
+  'project-controls:attachments': ['admin', 'implementer', 'control_owner', 'auditor'],
+  'project-controls:approve': ['admin', 'approver', 'auditor'],
+  'tasks:write': ['admin', 'implementer', 'approver', 'auditor'],
+  'policies:write': ['admin', 'approver', 'implementer', 'auditor'],
+  'documents:write': ['admin', 'auditor'],
   'systems-registry:read': ['admin', 'auditor', 'approver', 'implementer', 'reviewer', 'control_owner', 'app_manager'],
   'systems-registry:write': ['admin', 'app_manager'],
   'systems-registry:link': ['admin', 'app_manager', 'approver', 'auditor', 'implementer', 'control_owner'],
@@ -43,7 +44,11 @@ export const PERMISSIONS = {
   'email-templates:read': ['admin'],
   'email-templates:write': ['admin'],
   'audit:read': ['admin', 'auditor'],
-  'copilot:use': ['admin'],
+  'copilot:use': ['admin', 'auditor', 'approver', 'implementer', 'reviewer', 'control_owner', 'app_manager'],
+  'copilot:admin': ['admin'],
+  'risks:write': ['admin', 'approver', 'implementer', 'auditor'],
+  'risks:delete': ['admin', 'approver', 'auditor'],
+  'evidence:write': ['admin', 'approver', 'implementer', 'control_owner', 'auditor'],
 } as const satisfies Record<string, readonly UserRole[]>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -116,11 +121,11 @@ export function isUserRole(value: string): value is UserRole {
 }
 
 export function isCompanyName(value: string): value is CompanyName {
-  return (COMPANIES as readonly string[]).includes(value);
+  return typeof value === 'string' && value.trim().length > 0 && value.length <= 200;
 }
 
 export function roleHasPermission(role: UserRole, permission: Permission): boolean {
-  return PERMISSIONS[permission].includes(role);
+  return (PERMISSIONS[permission] as readonly UserRole[]).includes(role);
 }
 
 export function roleLabel(role: UserRole): string {
@@ -141,7 +146,10 @@ export function primaryRoleFromAccess(access: CompanyAccessMap): UserRole {
 }
 
 export function companyNamesFromAccess(access: CompanyAccessMap): CompanyName[] {
-  return COMPANIES.filter(c => Boolean(access[c]));
+  return Object.entries(access)
+    .filter(([company, role]) => isCompanyName(company) && typeof role === 'string' && isUserRole(role))
+    .map(([company]) => company)
+    .sort((a, b) => a.localeCompare(b));
 }
 
 export function roleForCompany(access: CompanyAccessMap, company: string): UserRole | null {
@@ -254,9 +262,8 @@ export function normalizeCompanyAccessInput(input: unknown): CompanyAccessMap {
 
 export function serializeCompanyAccess(access: CompanyAccessMap): string {
   const clean: CompanyAccessMap = {};
-  for (const company of COMPANIES) {
-    const role = access[company];
-    if (role && isUserRole(role)) clean[company] = role;
+  for (const [company, role] of Object.entries(access)) {
+    if (isCompanyName(company) && role && isUserRole(role)) clean[company] = role;
   }
   return JSON.stringify(clean);
 }

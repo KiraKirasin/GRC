@@ -16,25 +16,26 @@ export const COMPANIES = [
   'NovaPay EU UAB',
 ] as const;
 
-export type CompanyName = (typeof COMPANIES)[number];
+export type CompanyName = string;
 
 /** Per-company role assignment. Missing key = no access. */
 export type CompanyAccessMap = Partial<Record<CompanyName, UserRole>>;
 
 export const PERMISSIONS = {
   'app:read': ['admin', 'auditor', 'approver', 'implementer', 'reviewer', 'control_owner', 'app_manager'],
-  'controls:write': ['admin', 'approver', 'implementer'],
-  'controls:delete': ['admin', 'approver'],
-  'controls:approve': ['admin', 'approver'],
-  'controls:review': ['admin', 'reviewer'],
+  'controls:write': ['admin', 'approver', 'implementer', 'auditor'],
+  'controls:delete': ['admin', 'approver', 'auditor'],
+  'controls:approve': ['admin', 'approver', 'auditor'],
+  'controls:review': ['admin', 'reviewer', 'auditor'],
   'projects:write': ['admin', 'approver', 'implementer'],
   'projects:delete': ['admin', 'approver'],
-  'project-controls:write': ['admin', 'implementer', 'approver', 'control_owner'],
-  'project-controls:review': ['admin', 'reviewer', 'approver'],
-  'project-controls:attachments': ['admin', 'implementer', 'control_owner'],
-  'project-controls:approve': ['admin', 'approver'],
-  'tasks:write': ['admin', 'implementer', 'approver'],
-  'policies:write': ['admin', 'approver', 'implementer'],
+  'project-controls:write': ['admin', 'implementer', 'approver', 'control_owner', 'auditor'],
+  'project-controls:review': ['admin', 'reviewer', 'approver', 'auditor'],
+  'project-controls:attachments': ['admin', 'implementer', 'control_owner', 'auditor'],
+  'project-controls:approve': ['admin', 'approver', 'auditor'],
+  'tasks:write': ['admin', 'implementer', 'approver', 'auditor'],
+  'policies:write': ['admin', 'approver', 'implementer', 'auditor'],
+  'documents:write': ['admin', 'auditor'],
   'systems-registry:read': ['admin', 'auditor', 'approver', 'implementer', 'reviewer', 'control_owner', 'app_manager'],
   'systems-registry:write': ['admin', 'app_manager'],
   'systems-registry:link': ['admin', 'app_manager', 'approver', 'auditor', 'implementer', 'control_owner'],
@@ -42,7 +43,8 @@ export const PERMISSIONS = {
   'email-templates:read': ['admin'],
   'email-templates:write': ['admin'],
   'audit:read': ['admin', 'auditor'],
-  'copilot:use': ['admin'],
+  'copilot:use': ['admin', 'auditor', 'approver', 'implementer', 'reviewer', 'control_owner', 'app_manager'],
+  'copilot:admin': ['admin'],
 } as const satisfies Record<string, readonly UserRole[]>;
 
 export type Permission = keyof typeof PERMISSIONS;
@@ -93,7 +95,7 @@ export const ROLE_CAPABILITY_MATRIX: {
     approver: 'most',
     implementer: 'createEdit',
     reviewer: 'review',
-    auditor: false,
+    auditor: 'controlsPoliciesTasks',
     control_owner: 'ownControlsEdit',
     app_manager: 'systemsRegistry',
   },
@@ -118,6 +120,7 @@ export interface AuthUser {
   /** Per-company roles. */
   companies: CompanyAccessMap;
   active: boolean;
+  mustChangePassword: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -127,7 +130,7 @@ export function isUserRole(value: string): value is UserRole {
 }
 
 export function isCompanyName(value: string): value is CompanyName {
-  return (COMPANIES as readonly string[]).includes(value);
+  return typeof value === 'string' && value.trim().length > 0 && value.length <= 200;
 }
 
 export function roleHasPermission(role: UserRole, permission: Permission): boolean {
@@ -151,7 +154,10 @@ export function primaryRoleFromAccess(access: CompanyAccessMap): UserRole {
 }
 
 export function companyNamesFromAccess(access: CompanyAccessMap): CompanyName[] {
-  return COMPANIES.filter(c => Boolean(access[c]));
+  return Object.entries(access)
+    .filter(([company, role]) => isCompanyName(company) && typeof role === 'string' && isUserRole(role))
+    .map(([company]) => company)
+    .sort((a, b) => a.localeCompare(b));
 }
 
 export function roleForCompany(access: CompanyAccessMap, company: string): UserRole | null {

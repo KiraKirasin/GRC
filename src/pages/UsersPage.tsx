@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiFetch } from '../lib/api';
-import { usePermission } from '../context/AuthContext';
+import { useAuth, usePermission } from '../context/AuthContext';
+import { useCompanyDirectory } from '../context/CompanyContext';
 import {
-  COMPANIES,
   ROLE_CAPABILITY_MATRIX,
   USER_ROLES,
   companyNamesFromAccess,
@@ -15,16 +15,16 @@ import {
 
 type FormCompanyRoles = Record<CompanyName, UserRole | ''>;
 
-const emptyCompanyRoles = (): FormCompanyRoles =>
-  Object.fromEntries(COMPANIES.map(c => [c, ''])) as FormCompanyRoles;
+const emptyCompanyRoles = (companies: string[]): FormCompanyRoles =>
+  Object.fromEntries(companies.map(company => [company, ''])) as FormCompanyRoles;
 
-const emptyForm = {
+const emptyForm = (companies: string[]) => ({
   email: '',
   name: '',
   password: '',
-  companyRoles: emptyCompanyRoles(),
+  companyRoles: emptyCompanyRoles(companies),
   active: true,
-};
+});
 
 function capabilityCell(value: boolean | string, t: (k: string) => string) {
   if (value === true) return <span className="text-emerald-600 font-medium">✓</span>;
@@ -34,16 +34,15 @@ function capabilityCell(value: boolean | string, t: (k: string) => string) {
 
 function toAccessMap(roles: FormCompanyRoles): CompanyAccessMap {
   const access: CompanyAccessMap = {};
-  for (const company of COMPANIES) {
-    const role = roles[company];
+  for (const [company, role] of Object.entries(roles)) {
     if (role) access[company] = role;
   }
   return access;
 }
 
-function fromAccessMap(access: CompanyAccessMap | undefined): FormCompanyRoles {
-  const roles = emptyCompanyRoles();
-  for (const company of COMPANIES) {
+function fromAccessMap(access: CompanyAccessMap | undefined, companies: string[]): FormCompanyRoles {
+  const roles = emptyCompanyRoles([...new Set([...companies, ...Object.keys(access || {})])]);
+  for (const company of Object.keys(roles)) {
     const role = access?.[company];
     roles[company] = role || '';
   }
@@ -53,6 +52,8 @@ function fromAccessMap(access: CompanyAccessMap | undefined): FormCompanyRoles {
 export default function UsersPage() {
   const { t } = useTranslation();
   const canManage = usePermission('users:manage');
+  const { user: currentUser } = useAuth();
+  const { companyNames } = useCompanyDirectory();
   const [users, setUsers] = useState<AuthUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -60,7 +61,10 @@ export default function UsersPage() {
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<AuthUser | null>(null);
   const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState(emptyForm);
+  const [resendingWelcome, setResendingWelcome] = useState(false);
+  const [form, setForm] = useState(() => emptyForm(companyNames));
+  const [deleteTarget, setDeleteTarget] = useState<AuthUser | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const loadUsers = async () => {
     setLoading(true);
@@ -89,7 +93,7 @@ export default function UsersPage() {
 
   const openCreate = () => {
     setEditing(null);
-    setForm(emptyForm);
+    setForm(emptyForm(companyNames));
     setShowForm(true);
     setError('');
     setSuccess('');
@@ -101,7 +105,7 @@ export default function UsersPage() {
       email: user.email,
       name: user.name,
       password: '',
-      companyRoles: fromAccessMap(user.companies),
+      companyRoles: fromAccessMap(user.companies, companyNames),
       active: user.active,
     });
     setShowForm(true);
@@ -120,7 +124,7 @@ export default function UsersPage() {
     setShowForm(false);
     setEditing(null);
     setError('');
-    setForm(emptyForm);
+    setForm(emptyForm(companyNames));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -158,7 +162,6 @@ export default function UsersPage() {
           body: JSON.stringify({
             email: form.email,
             name: form.name,
-            password: form.password,
             companies,
           }),
         });
@@ -167,7 +170,8 @@ export default function UsersPage() {
           setError(data.error || t('auth.createFailed'));
           return;
         }
-        setSuccess(t('auth.createSuccess'));
+        const data = await res.json().catch(() => ({}));
+        setSuccess(data.welcomeEmailSent ? t('auth.createSuccess') : t('auth.createSuccessEmailNotSent'));
       }
 
       await loadUsers();
@@ -189,6 +193,59 @@ export default function UsersPage() {
       return;
     }
     loadUsers();
+  };
+
+  const resendWelcome = async () => {
+    if (!editing || !window.confirm(t('auth.resendWelcomeConfirm', { email: editing.email }))) return;
+    setError('');
+    setSuccess('');
+    setResendingWelcome(true);
+    try {
+      const res = await apiFetch(`/api/users/${editing.id}/resend-welcome`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error || t('auth.resendWelcomeFailed'));
+        return;
+      }
+      setSuccess(t('auth.resendWelcomeSuccess', { email: editing.email }));
+      await loadUsers();
+    } catch {
+      setError(t('auth.resendWelcomeFailed'));
+    } finally {
+      setResendingWelcome(false);
+    }
+  };
+
+  const confirmDelete = (user: AuthUser) => {
+    setDeleteTarget(user);
+    setError('');
+  };
+
+  const cancelDelete = () => {
+    setDeleteTarget(null);
+    setError('');
+  };
+
+  const deleteUser = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setError('');
+    setSuccess('');
+    try {
+      const res = await apiFetch(`/api/users/${deleteTarget.id}`, { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error || t('auth.deleteFailed'));
+        return;
+      }
+      setDeleteTarget(null);
+      setSuccess(t('auth.deleteSuccess'));
+      await loadUsers();
+    } catch {
+      setError(t('auth.deleteFailed'));
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const companyLabel = (c: string) => t(`auth.companies.${c}`, { defaultValue: c });
@@ -295,6 +352,15 @@ export default function UsersPage() {
                         >
                           {u.active ? t('auth.deactivate') : t('auth.activate')}
                         </button>
+                        {u.id !== currentUser?.id && (
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(u)}
+                            className="px-2.5 py-1 text-xs font-medium rounded-lg text-red-600 border border-red-200 hover:bg-red-50"
+                          >
+                            {t('common.delete')}
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -345,22 +411,31 @@ export default function UsersPage() {
                 </div>
               )}
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  {editing ? t('auth.passwordOptional') : t('auth.password')}
-                </label>
-                <input
-                  type="password"
-                  value={form.password}
-                  onChange={e => setForm(f => ({ ...f, password: e.target.value }))}
-                  required={!editing}
-                  minLength={editing && !form.password ? undefined : 8}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
-                />
-                {!editing && (
-                  <p className="text-xs text-gray-500 mt-1">{t('auth.createSuccessEmailHint')}</p>
-                )}
-              </div>
+              {editing ? (
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">{t('auth.passwordOptional')}</label>
+                  <input
+                    type="password"
+                    value={form.password}
+                    onChange={e => setForm(f => ({ ...f, password: e.target.value }))}
+                    minLength={form.password ? 8 : undefined}
+                    autoComplete="new-password"
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                  />
+                  <p className="text-xs text-gray-500 mt-1">{t('auth.adminPasswordResetHint')}</p>
+                  <button
+                    type="button"
+                    onClick={() => void resendWelcome()}
+                    disabled={resendingWelcome || !editing.active}
+                    className="mt-2 px-3 py-1.5 text-xs font-medium border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                  >
+                    {resendingWelcome ? t('common.loading') : t('auth.resendWelcome')}
+                  </button>
+                  {!editing.active && <p className="text-xs text-amber-700 mt-1">{t('auth.resendWelcomeInactive')}</p>}
+                </div>
+              ) : (
+                <p className="text-xs text-gray-500">{t('auth.createSuccessEmailHint')}</p>
+              )}
 
               <div className="border border-gray-200 rounded-lg p-3 bg-gray-50 space-y-3">
                 <div>
@@ -368,7 +443,7 @@ export default function UsersPage() {
                   <p className="text-xs text-gray-500 mt-0.5">{t('auth.selectCompanies')}</p>
                 </div>
                 <div className="space-y-2">
-                  {COMPANIES.map(company => (
+                  {Object.keys(form.companyRoles).map(company => (
                     <div
                       key={company}
                       className="flex items-center gap-3 px-2.5 py-2 rounded-lg bg-white border border-gray-100"
@@ -421,6 +496,35 @@ export default function UsersPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {deleteTarget && (
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-xl shadow-xl w-full max-w-md p-6">
+            <h3 className="text-lg font-semibold text-gray-900">{t('common.delete')}</h3>
+            <p className="text-sm text-gray-600 mt-3">
+              {t('auth.deleteUserConfirm', { name: deleteTarget.name, email: deleteTarget.email })}
+            </p>
+            <div className="flex justify-end gap-2 mt-6">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                disabled={deleting}
+                className="px-4 py-2 text-sm text-gray-600"
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                onClick={() => void deleteUser()}
+                disabled={deleting}
+                className="px-4 py-2 text-sm bg-red-600 text-white rounded-lg hover:bg-red-700 disabled:opacity-50"
+              >
+                {deleting ? t('common.loading') : t('common.delete')}
+              </button>
+            </div>
           </div>
         </div>
       )}

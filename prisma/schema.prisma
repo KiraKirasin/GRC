@@ -17,12 +17,25 @@ model User {
   /** JSON map of company → role, e.g. {"NovaPay LLC":"admin","Novapay Moldova":"auditor"} */
   companies    String   @default("{}")
   active       Boolean  @default(true)
+  mustChangePassword Boolean @default(false)
   /** Bumped on password change / forced logout-all — must match JWT `tv` claim */
   tokenVersion Int      @default(0)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
   resetTokens  PasswordResetToken[]
   revokedTokens RevokedToken[]
+  dashboardPreference DashboardPreference?
+}
+
+model Company {
+  id        String   @id @default(cuid())
+  legalName String   @unique
+  country   String   @default("")
+  city      String   @default("")
+  address   String   @default("")
+  management String  @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 model EmailTemplate {
@@ -39,6 +52,32 @@ model EmailTemplate {
 
   @@unique([process, locale])
   @@index([process])
+}
+
+model SmtpSetting {
+  id          String   @id @default("default")
+  host        String
+  port        Int      @default(25)
+  secure      Boolean  @default(false)
+  fromAddress String
+  updatedAt   DateTime @updatedAt
+  updatedBy   String?
+}
+
+model CopilotSetting {
+  id                  String   @id @default("default")
+  defaultProvider     String   @default("vertex_ai")
+  allowUserSelection  Boolean  @default(true)
+  vertexProject       String   @default("")
+  vertexLocation      String   @default("us-central1")
+  vertexFlashModel    String   @default("gemini-2.5-flash")
+  vertexProModel      String   @default("gemini-2.5-pro")
+  vertexAccessToken   String   @default("")
+  openaiApiKey        String   @default("")
+  openaiBaseUrl       String   @default("https://api.openai.com/v1")
+  openaiModel         String   @default("gpt-4o-mini")
+  updatedAt           DateTime @updatedAt
+  updatedBy           String?
 }
 
 model PasswordResetToken {
@@ -114,20 +153,84 @@ model RiskCriterion {
 }
 
 model RiskItem {
-  id                String  @id @default(cuid())
-  criterionId       Int
-  status            String  @default("identified")
-  inherentLikelihood Int   @default(1)
-  inherentImpact    Int     @default(1)
-  residualLikelihood Int   @default(1)
-  residualImpact    Int     @default(1)
-  owner             String  @default("")
-  treatmentPlan     String  @default("")
-  notes             String  @default("")
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  id                        String  @id @default(cuid())
+  criterionId               Int?
+  riskCode                  String  @default("")
+  registerType              String  @default("general")
+  title                     String  @default("")
+  assets                    String  @default("")
+  category                  String  @default("")
+  domain                    String  @default("")
+  company                   String  @default("")
+  businessUnit              String  @default("")
+  riskOwner                 String  @default("")
+  technicalOwner            String  @default("")
+  status                    String  @default("identified")
+  createdDate               String  @default("")
+  lastAssessment            String  @default("")
+  businessImpact            String  @default("")
+  threat                    String  @default("")
+  vulnerability             String  @default("")
+  descriptionTemplate       String  @default("short")
+  description               String  @default("")
+  inherentLikelihood        Int     @default(1)
+  inherentImpact            Int     @default(1)
+  residualLikelihood        Int     @default(1)
+  residualImpact            Int     @default(1)
+  existingControls          String  @default("[]")
+  mitigationsEnabled        Boolean @default(false)
+  mitigations               String  @default("[]")
+  frameworkMappings         String  @default("[]")
+  acceptance                String  @default("{}")
+  notes                     String  @default("")
+  discoveryDate             String  @default("")
+  occurrenceDate            String  @default("")
+  complianceSubcategory    String  @default("")
+  process                   String  @default("")
+  managementMethod          String  @default("")
+  managementReason          String  @default("")
+  operationalRiskRegistered Boolean @default(false)
+  nbuFlag                   Boolean @default(false)
+  resolutionDate            String  @default("")
+  lossType                  String  @default("")
+  controlLevel              Int     @default(1)
+  reassessmentReason        String  @default("")
+  reassessmentDate          String  @default("")
+  reassessmentLikelihood    Int     @default(1)
+  reassessmentImpact        Int     @default(1)
+  reassessmentControlLevel  Int     @default(1)
+  confidential              Boolean @default(false)
+  monitoring                String  @default("")
+  attachments               String  @default("[]")
+  owner                     String  @default("")
+  treatmentPlan             String  @default("")
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
 
-  criterion RiskCriterion @relation(fields: [criterionId], references: [id])
+  criterion RiskCriterion? @relation(fields: [criterionId], references: [id])
+  reassessments RiskReassessment[]
+
+  @@index([company])
+  @@index([registerType])
+  @@index([status])
+  @@index([riskCode])
+}
+
+model RiskReassessment {
+  id                 String   @id @default(cuid())
+  riskId             String
+  reassessmentDate   String
+  reason             String   @default("")
+  likelihood         Int      @default(1)
+  impact             Int      @default(1)
+  controlLevel       Int      @default(1)
+  createdBy          String   @default("")
+  createdAt          DateTime @default(now())
+
+  risk RiskItem @relation(fields: [riskId], references: [id], onDelete: Cascade)
+
+  @@index([riskId])
+  @@index([reassessmentDate])
 }
 
 // --- Tasks ---
@@ -156,6 +259,10 @@ model GRCControl {
   framework     String   @default("")
   category      String   @default("")
   status        String   @default("pending")
+  implementationStatus     String @default("planned")
+  evidenceStatus           String @default("not_requested")
+  designAssessment         String @default("not_assessed")
+  operatingEffectiveness   String @default("not_tested")
   owner         String   @default("")
   evidence      String   @default("[]")
   evidenceLinks String   @default("[]")
@@ -189,16 +296,63 @@ model Policy {
 // --- Documents ---
 
 model GRCDocument {
+  id           String   @id @default(cuid())
+  company      String   @default("NovaPay LLC")
+  title        String
+  type         String   @default("other")
+  framework    String   @default("")
+  status       String   @default("active")
+  files        String   @default("[]")
+  links        String   @default("[]")
+  evidenceDate String   @default("")
+  expiresAt    String   @default("")
+  uploadedAt   DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model Evidence {
+  id           String   @id @default(cuid())
+  company      String   @default("")
+  title        String
+  type         String   @default("file")
+  source       String   @default("document")
+  sourceId     String   @default("")
+  value        String   @default("")
+  url          String   @default("")
+  framework    String   @default("")
+  controlCode  String   @default("")
+  riskCode     String   @default("")
+  systemIds    String   @default("[]")
+  assetIds     String   @default("[]")
+  evidenceDate String   @default("")
+  expiresAt    String   @default("")
+  attachments  String   @default("[]")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  bindings EvidenceBinding[]
+
+  @@index([company])
+  @@index([source])
+  @@index([framework])
+  @@index([controlCode])
+  @@index([riskCode])
+}
+
+model EvidenceBinding {
   id         String   @id @default(cuid())
-  company    String   @default("NovaPay LLC")
-  title      String
-  type       String   @default("other")
-  framework  String   @default("")
-  status     String   @default("active")
-  files      String   @default("[]")
-  links      String   @default("[]")
-  uploadedAt DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  evidenceId String
+  targetType String
+  targetId   String
+  scope      String   @default("")
+  attachedBy String   @default("")
+  attachedAt DateTime @default(now())
+  note       String   @default("")
+
+  evidence Evidence @relation(fields: [evidenceId], references: [id], onDelete: Cascade)
+
+  @@unique([evidenceId, targetType, targetId, scope])
+  @@index([targetType, targetId])
 }
 
 // --- Automated Checks ---
@@ -339,10 +493,16 @@ model ProjectControl {
   framework       String   @default("")
   category        String   @default("")
   status          String   @default("pending")
+  implementationStatus     String @default("planned")
+  evidenceStatus           String @default("not_requested")
+  designAssessment         String @default("not_assessed")
+  operatingEffectiveness   String @default("not_tested")
   owner           String   @default("")
   evidence        String   @default("[]")
   evidenceLinks   String   @default("[]")
   attachments     String   @default("[]")
+  /// JSON map "file:<name>" | "link:<url>" | "attachment:<id>" → comment text
+  evidenceNotes   String   @default("{}")
   controlDesign   String   @default("")
   source          String   @default("")
   accessList      String   @default("[]")
@@ -372,12 +532,17 @@ model InformationSystem {
   systemCode     String   @unique @default("")
   /// Type prefix: infr, app, sec, net, db, data, mon, int
   systemType     String   @default("app")
+  applicationType String  @default("")
   /// Hosting model: cloud, datacenter, on_prem, hybrid
   placement      String   @default("")
   company        String
   name           String
   purpose        String   @default("")
   supportOwner   String   @default("")
+  supportOwner2  String   @default("")
+  businessOwnerSystem String @default("")
+  primaryUserType String  @default("")
+  groupCompany   String   @default("")
   appServers     String   @default("")
   osContainer    String   @default("")
   dbServers      String   @default("")
@@ -395,4 +560,16 @@ model InformationSystem {
 
   @@index([company])
   @@unique([company, name])
+}
+
+model DashboardPreference {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  layout    String   @default("[]")
+  filters   String   @default("{}")
+  hidden    String   @default("[]")
+  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

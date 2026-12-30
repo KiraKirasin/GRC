@@ -28,8 +28,9 @@ interface ComplianceContextType {
   deletePolicy: (id: string) => Promise<void>;
   refreshPolicy: (policy: Policy) => void;
 
-  addDocument: (d: Omit<GRCDocument, 'id'>) => void;
-  deleteDocument: (id: string) => void;
+  addDocument: (d: Omit<GRCDocument, 'id'>) => Promise<GRCDocument | undefined>;
+  uploadDocumentFiles: (id: string, files: File[]) => Promise<GRCDocument | undefined>;
+  deleteDocument: (id: string) => Promise<void>;
 
   addMilestone: (m: Omit<Milestone, 'id'>) => void;
   updateMilestone: (id: string, m: Partial<Milestone>) => void;
@@ -394,8 +395,50 @@ export function ComplianceProvider({ children }: { children: ReactNode }) {
     setPolicies(prev => prev.map(p => p.id === policy.id ? normalizePolicy(policy) : p));
   }, []);
 
-  const addDocument = useCallback((d: Omit<GRCDocument, 'id'>) => setDocuments(prev => [{ ...d, id: genId() } as GRCDocument, ...prev]), []);
-  const deleteDocument = useCallback((id: string) => setDocuments(prev => prev.filter(d => d.id !== id)), []);
+  const addDocument = useCallback(async (d: Omit<GRCDocument, 'id'>) => {
+    try {
+      const res = await apiFetch('/api/documents', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(d),
+      });
+      if (res.ok) {
+        const created = await res.json() as GRCDocument;
+        setDocuments(prev => [created, ...prev]);
+        return created;
+      }
+    } catch { /* fallback below */ }
+    const now = new Date().toISOString();
+    const created = { ...d, id: genId(), createdAt: now, updatedAt: now } as GRCDocument;
+    setDocuments(prev => [created, ...prev]);
+    return created;
+  }, []);
+  const uploadDocumentFiles = useCallback(async (id: string, files: File[]) => {
+    const formData = new FormData();
+    files.forEach(f => formData.append('files', f));
+    try {
+      const res = await apiFetch(`/api/documents/${id}/files`, {
+        method: 'POST',
+        body: formData,
+      });
+      if (res.ok) {
+        const updated = await res.json() as GRCDocument;
+        setDocuments(prev => prev.map(d => d.id === id ? updated : d));
+        return updated;
+      }
+    } catch { /* ignore errors */ }
+    return undefined;
+  }, []);
+  const deleteDocument = useCallback(async (id: string) => {
+    try {
+      const res = await apiFetch(`/api/documents/${id}`, { method: 'DELETE' });
+      if (res.ok || res.status === 204) {
+        setDocuments(prev => prev.filter(d => d.id !== id));
+        return;
+      }
+    } catch { /* fallback below */ }
+    setDocuments(prev => prev.filter(d => d.id !== id));
+  }, []);
 
   const addMilestone = useCallback((d: Omit<Milestone, 'id'>) => setMilestones(prev => [{ ...d, id: genId() } as Milestone, ...prev]), []);
   const updateMilestone = useCallback((id: string, d: Partial<Milestone>) => setMilestones(prev => prev.map(m => m.id === id ? { ...m, ...d } : m)), []);
@@ -413,7 +456,7 @@ export function ComplianceProvider({ children }: { children: ReactNode }) {
       addTask, updateTask, deleteTask,
       addControl, updateControl, deleteControl,
       addPolicy, updatePolicy, deletePolicy, refreshPolicy,
-      addDocument, deleteDocument,
+      addDocument, uploadDocumentFiles, deleteDocument,
       addMilestone, updateMilestone,
       updateIntegration,
       addChatMessage, clearChat,

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCompliance } from '../context/ComplianceContext';
-import { COMPANIES, ControlAttachment, FRAMEWORKS, Policy, PolicyStatus, type CompanyName } from '../types';
+import { ControlAttachment, FRAMEWORKS, Policy, PolicyStatus, type CompanyName } from '../types';
+import { useCompanyDirectory } from '../context/CompanyContext';
 import { apiFetch } from '../lib/api';
 import { usePermission } from '../context/AuthContext';
+import AssigneeInput from '../components/AssigneeInput';
 
 const emptyForm = {
   company: 'NovaPay LLC' as CompanyName,
@@ -44,6 +46,7 @@ function isPreviewableMime(mime: string, name: string) {
 
 export default function PoliciesPage() {
   const { t } = useTranslation();
+  const { companyNames } = useCompanyDirectory();
   const canWrite = usePermission('policies:write');
   const { policies, addPolicy, updatePolicy, deletePolicy, refreshPolicy } = useCompliance();
   const [showForm, setShowForm] = useState(false);
@@ -226,7 +229,7 @@ export default function PoliciesPage() {
           className="px-3 py-2 border border-gray-300 rounded-lg text-sm"
         >
           <option value="">{t('common.all')} — {t('policies.company')}</option>
-          {COMPANIES.map((company) => (
+          {companyNames.map((company) => (
             <option key={company} value={company}>{company}</option>
           ))}
         </select>
@@ -399,7 +402,7 @@ export default function PoliciesPage() {
                   onChange={(e) => setForm({ ...form, company: e.target.value as CompanyName })}
                   className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
                 >
-                  {COMPANIES.map((company) => (
+                  {companyNames.map((company) => (
                     <option key={company} value={company}>{company}</option>
                   ))}
                 </select>
@@ -428,7 +431,7 @@ export default function PoliciesPage() {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">{t('common.owner')}</label>
-                  <input type="text" value={form.owner} onChange={(e) => setForm({ ...form, owner: e.target.value })} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm" />
+                  <AssigneeInput value={form.owner} onChange={owner => setForm({ ...form, owner })} />
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">{t('controls.lastReviewed')}</label>

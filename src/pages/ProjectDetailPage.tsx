@@ -6,8 +6,9 @@ import { useCompliance } from '../context/ComplianceContext';
 import { useAuth } from '../context/AuthContext';
 import { actsAsControlOwner, canLinkRegistryToProject, userHasPermission } from '../lib/permissions';
 import { apiFetch } from '../lib/api';
-import { PROJECT_STATUSES, ProjectStatus, ProjectReview, ProjectControl, ControlStatus, ControlAttachment, ControlMitigation, EMPTY_MITIGATION, TaskStatus, TaskPriority, FRAMEWORKS, compareDomainsByStandard, compareControlCodes, type ProjectSystem, type ProjectAsset, type ControlAssetEvidenceMap, type ControlSystemEvidenceMap } from '../types';
+import { PROJECT_STATUSES, ProjectStatus, ProjectReview, ProjectControl, ControlStatus, ControlAttachment, ControlMitigation, ControlMitigationTask, EMPTY_MITIGATION, TaskStatus, TaskPriority, FRAMEWORKS, compareDomainsByStandard, compareControlCodes, type ProjectSystem, type ProjectAsset, type ControlAssetEvidenceMap, type ControlSystemEvidenceMap } from '../types';
 import ProjectSystemsPanel from '../components/ProjectSystemsPanel';
+import AssigneeInput from '../components/AssigneeInput';
 import ProjectAssetsPanel from '../components/ProjectAssetsPanel';
 import { localizedControlText } from '../lib/localizedControl';
 
@@ -43,7 +44,7 @@ export default function ProjectDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { projects, loading: projectsLoading, updateProject, updateProjectTask, addProjectTask, addProjectFinding, updateProjectFinding, refreshProjects, deleteProject, archiveProject, unarchiveProject } = useProjects();
-  const { controls, addTask, updateTask } = useCompliance();
+  const { controls, addTask, updateTask, deleteTask } = useCompliance();
   const { user } = useAuth();
   const project = projects.find(p => p.id === id);
   const projectCompany = project?.company;
@@ -90,16 +91,22 @@ export default function ProjectDetailPage() {
   const [controlForm, setControlForm] = useState({
     title: '', description: '', organizationDescription: '', framework: '', category: '', owner: '', lastReviewed: '', status: 'pending' as ControlStatus,
     evidence: [] as string[], evidenceLinks: [] as string[],
+    evidenceNotes: {} as Record<string, string>,
     systemIds: [] as string[],
     systemEvidence: {} as ControlSystemEvidenceMap,
     assetIds: [] as string[],
     assetEvidence: {} as ControlAssetEvidenceMap,
     mitigation: { ...EMPTY_MITIGATION } as ControlMitigation,
   });
+  const [sharedSystemEvidence, setSharedSystemEvidence] = useState({ files: '', links: '' });
   const [evidenceDbSearch, setEvidenceDbSearch] = useState('');
   const [savingControl, setSavingControl] = useState(false);
   const [uploadingFiles, setUploadingFiles] = useState(false);
   const [attachmentError, setAttachmentError] = useState('');
+  const [showAddEvidenceRow, setShowAddEvidenceRow] = useState(false);
+  const [newEvidenceType, setNewEvidenceType] = useState<'link' | 'file'>('link');
+  const [newEvidenceValue, setNewEvidenceValue] = useState('');
+  const [newEvidenceComment, setNewEvidenceComment] = useState('');
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newTaskAssignee, setNewTaskAssignee] = useState('');
   const [newTaskDue, setNewTaskDue] = useState('');
@@ -130,6 +137,9 @@ export default function ProjectDetailPage() {
   const [newReviewComments, setNewReviewComments] = useState('');
   const [requestingApproval, setRequestingApproval] = useState(false);
   const [approvalMsg, setApprovalMsg] = useState('');
+  const [sendingControlEmail, setSendingControlEmail] = useState(false);
+  const [sendingTaskEmailId, setSendingTaskEmailId] = useState<string | null>(null);
+  const [controlEmailMessage, setControlEmailMessage] = useState('');
 
   const loadProjectControls = () => {
     if (!id) return;
@@ -471,21 +481,96 @@ export default function ProjectDetailPage() {
   };
 
   const removeEvidenceItem = (value: string) => {
-    setControlForm(prev => ({
-      ...prev,
-      evidence: prev.evidence.filter(e => e !== value),
-    }));
+    setControlForm(prev => {
+      const evidenceNotes = { ...prev.evidenceNotes };
+      delete evidenceNotes[`file:${value}`];
+      return { ...prev, evidence: prev.evidence.filter(e => e !== value), evidenceNotes };
+    });
+  };
+
+  const setEvidenceNote = (key: string, comment: string) => {
+    setControlForm(prev => ({ ...prev, evidenceNotes: { ...prev.evidenceNotes, [key]: comment } }));
+  };
+
+  const removeEvidenceLink = (url: string) => {
+    setControlForm(prev => {
+      const evidenceNotes = { ...prev.evidenceNotes };
+      delete evidenceNotes[`link:${url}`];
+      return { ...prev, evidenceLinks: prev.evidenceLinks.filter(u => u !== url), evidenceNotes };
+    });
+  };
+
+  const addEvidenceLinkRow = () => {
+    const url = newEvidenceValue.trim();
+    if (!url) return;
+    setControlForm(prev => {
+      if (prev.evidenceLinks.includes(url)) return prev;
+      const evidenceNotes = { ...prev.evidenceNotes };
+      if (newEvidenceComment.trim()) evidenceNotes[`link:${url}`] = newEvidenceComment.trim();
+      return { ...prev, evidenceLinks: [...prev.evidenceLinks, url], evidenceNotes };
+    });
+    setShowAddEvidenceRow(false);
+    setNewEvidenceValue('');
+    setNewEvidenceComment('');
+  };
+
+  const applySharedSystemEvidence = () => {
+    const files = sharedSystemEvidence.files.split(',').map(value => value.trim()).filter(Boolean);
+    const links = sharedSystemEvidence.links.split(',').map(value => value.trim()).filter(Boolean);
+    if (!files.length && !links.length) return;
+
+    setControlForm(prev => {
+      const systemEvidence = { ...prev.systemEvidence };
+      for (const id of prev.systemIds) {
+        const current = systemEvidence[id] || { evidence: [], evidenceLinks: [] };
+        const addUnique = (existing: string[], incoming: string[]) => {
+          const seen = new Set(existing.map(value => value.toLowerCase()));
+          return [...existing, ...incoming.filter(value => {
+            const key = value.toLowerCase();
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          })];
+        };
+        systemEvidence[id] = {
+          evidence: addUnique(current.evidence, files),
+          evidenceLinks: addUnique(current.evidenceLinks, links),
+        };
+      }
+      return { ...prev, systemEvidence };
+    });
+    setSharedSystemEvidence({ files: '', links: '' });
   };
 
   const openEditControl = (c: ProjectControl) => {
     setAttachmentError('');
     setEvidenceDbSearch('');
+    setShowAddEvidenceRow(false);
+    setNewEvidenceType('link');
+    setNewEvidenceValue('');
+    setNewEvidenceComment('');
+    setSharedSystemEvidence({ files: '', links: '' });
     setEditingControl(c);
     const mitigation: ControlMitigation = {
       ...EMPTY_MITIGATION,
       ...(c.mitigation || {}),
       enabled: Boolean(c.mitigation?.enabled),
     };
+    const savedMitigationTasks = Array.isArray(c.mitigation?.tasks) ? c.mitigation.tasks : [];
+    mitigation.tasks = savedMitigationTasks.length > 0
+      ? savedMitigationTasks
+      : mitigation.enabled && mitigation.title
+        ? [{
+            taskId: mitigation.taskId,
+            title: mitigation.title,
+            description: mitigation.description,
+            category: mitigation.category,
+            assignee: mitigation.assignee,
+            dueDate: mitigation.dueDate,
+            priority: mitigation.priority,
+            status: mitigation.status,
+          }]
+        : [];
     setControlForm({
       title: c.title,
       description: c.description,
@@ -497,6 +582,7 @@ export default function ProjectDetailPage() {
       status: c.status,
       evidence: c.evidence || [],
       evidenceLinks: c.evidenceLinks || [],
+      evidenceNotes: c.evidenceNotes || {},
       systemIds: c.systemIds || [],
       systemEvidence: c.systemEvidence || {},
       assetIds: c.assetIds || [],
@@ -575,27 +661,49 @@ export default function ProjectDetailPage() {
 
   const setMitigationEnabled = (enabled: boolean) => {
     if (!enabled) {
-      setControlForm({
-        ...controlForm,
-        mitigation: { ...controlForm.mitigation, enabled: false },
-      });
+      setControlForm(prev => ({ ...prev, mitigation: { ...prev.mitigation, enabled: false } }));
       return;
     }
     const code = editingControl?.controlCode ? `${editingControl.controlCode} ` : '';
-    setControlForm({
-      ...controlForm,
+    setControlForm(prev => ({
+      ...prev,
       mitigation: {
-        ...controlForm.mitigation,
+        ...prev.mitigation,
         enabled: true,
-        title: controlForm.mitigation.title || `Mitigate: ${code}${controlForm.title}`.trim(),
-        description: controlForm.mitigation.description || controlForm.description || '',
-        category: controlForm.mitigation.category || controlForm.category || '',
-        assignee: controlForm.mitigation.assignee || controlForm.owner || '',
-        dueDate: controlForm.mitigation.dueDate || project?.targetDate || '',
-        priority: controlForm.mitigation.priority || 'medium',
-        status: controlForm.mitigation.status || 'remaining',
+        tasks: prev.mitigation.tasks.length ? prev.mitigation.tasks : [{
+          title: `Mitigate: ${code}${prev.title}`.trim(),
+          description: prev.description,
+          category: prev.category,
+          assignee: prev.owner,
+          dueDate: project?.targetDate || '',
+          priority: 'medium',
+          status: 'remaining',
+        }],
       },
-    });
+    }));
+  };
+
+  const updateMitigationTask = (index: number, patch: Partial<ControlMitigationTask>) => {
+    setControlForm(prev => ({
+      ...prev,
+      mitigation: {
+        ...prev.mitigation,
+        tasks: prev.mitigation.tasks.map((task, taskIndex) => taskIndex === index ? { ...task, ...patch } : task),
+      },
+    }));
+  };
+
+  const addMitigationTask = () => {
+    setControlForm(prev => ({
+      ...prev,
+      mitigation: {
+        ...prev.mitigation,
+        tasks: [...prev.mitigation.tasks, {
+          title: '', description: '', category: prev.category, assignee: prev.owner,
+          dueDate: project?.targetDate || '', priority: 'medium', status: 'remaining',
+        }],
+      },
+    }));
   };
 
   const applyControlUpdate = (updated: ProjectControl) => {
@@ -603,8 +711,9 @@ export default function ProjectDetailPage() {
     setEditingControl(updated);
   };
 
-  const uploadControlFiles = async (files: FileList | null) => {
+  const uploadControlFiles = async (files: FileList | null, comment?: string) => {
     if (!editingControl || !files || files.length === 0) return;
+    const previousIds = new Set((editingControl.attachments || []).map(a => a.id));
     setUploadingFiles(true);
     setAttachmentError('');
     try {
@@ -620,6 +729,19 @@ export default function ProjectDetailPage() {
       }
       const updated = await res.json() as ProjectControl;
       applyControlUpdate(updated);
+      const trimmedComment = comment?.trim();
+      if (trimmedComment) {
+        const newIds = updated.attachments.filter(a => !previousIds.has(a.id)).map(a => a.id);
+        if (newIds.length) {
+          setControlForm(prev => {
+            const evidenceNotes = { ...prev.evidenceNotes };
+            for (const id of newIds) evidenceNotes[`attachment:${id}`] = trimmedComment;
+            return { ...prev, evidenceNotes };
+          });
+        }
+      }
+      setShowAddEvidenceRow(false);
+      setNewEvidenceComment('');
     } catch {
       setAttachmentError(t('projects.uploadFailed'));
     } finally {
@@ -641,6 +763,11 @@ export default function ProjectDetailPage() {
       }
       const updated = await res.json() as ProjectControl;
       applyControlUpdate(updated);
+      setControlForm(prev => {
+        const evidenceNotes = { ...prev.evidenceNotes };
+        delete evidenceNotes[`attachment:${att.id}`];
+        return { ...prev, evidenceNotes };
+      });
     } catch {
       setAttachmentError(t('projects.deleteAttachmentFailed'));
     }
@@ -661,42 +788,88 @@ export default function ProjectDetailPage() {
     if (!editingControl) return;
     setSavingControl(true);
     try {
-      let mitigation: ControlMitigation = { ...controlForm.mitigation };
+      const mitigation: ControlMitigation = { ...controlForm.mitigation };
+      const previousTaskIds = new Set([
+        ...(editingControl.mitigation?.taskIds || []),
+        ...(editingControl.mitigation?.taskId ? [editingControl.mitigation.taskId] : []),
+        ...(editingControl.mitigation?.tasks || []).map(task => task.taskId).filter((taskId): taskId is string => Boolean(taskId)),
+      ]);
+      const createdTaskIds: string[] = [];
+      const taskPayloads: Array<{ task: ControlMitigationTask; taskId: string }> = [];
+
       if (mitigation.enabled) {
-        if (!mitigation.title.trim()) {
-          setAttachmentError(t('projects.mitigationTitleRequired'));
+        if (mitigation.tasks.length === 0 || mitigation.tasks.some(task => !task.title.trim() || !task.assignee.trim() || !task.dueDate)) {
+          setAttachmentError(t('projects.mitigationTasksRequired'));
           setSavingControl(false);
           return;
         }
-        const taskPayload = {
-          title: mitigation.title.trim(),
-          description: mitigation.description,
-          category: mitigation.category,
-          assignee: mitigation.assignee,
-          dueDate: mitigation.dueDate,
-          priority: mitigation.priority,
-          status: mitigation.status,
-          framework: controlForm.framework || project.framework,
-          sourceProjectId: project.id,
-          sourceControlId: editingControl.id,
-          sourceControlCode: editingControl.controlCode || '',
-        };
-        if (mitigation.taskId) {
-          updateTask(mitigation.taskId, taskPayload);
-        } else {
-          const created = addTask(taskPayload);
-          mitigation = { ...mitigation, taskId: created.id };
+        for (const task of mitigation.tasks) {
+          const taskPayload = {
+            title: task.title.trim(),
+            description: task.description,
+            category: task.category,
+            assignee: task.assignee.trim(),
+            dueDate: task.dueDate,
+            priority: task.priority,
+            status: task.status,
+            framework: controlForm.framework || project.framework,
+            sourceProjectId: project.id,
+            sourceControlId: editingControl.id,
+            sourceControlCode: editingControl.controlCode || '',
+          };
+          if (task.taskId) {
+            taskPayloads.push({ task, taskId: task.taskId });
+          } else {
+            const created = addTask(taskPayload);
+            createdTaskIds.push(created.id);
+            taskPayloads.push({ task, taskId: created.id });
+          }
         }
       }
 
+      const nextTasks = mitigation.enabled
+        ? taskPayloads.map(({ task, taskId }) => ({ ...task, taskId }))
+        : [];
+      const nextTaskIds = nextTasks.map(task => task.taskId).filter((taskId): taskId is string => Boolean(taskId));
+      const updatedMitigation: ControlMitigation = {
+        ...mitigation,
+        tasks: nextTasks,
+        taskIds: nextTaskIds,
+        taskId: nextTaskIds[0],
+      };
+
       const res = await apiFetch(`/api/projects/${project.id}/controls/${editingControl.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ ...controlForm, mitigation }),
+        body: JSON.stringify({ ...controlForm, mitigation: updatedMitigation }),
       });
       if (res.ok) {
         const updated = await res.json() as ProjectControl;
+        for (const { task, taskId } of taskPayloads) {
+          if (!createdTaskIds.includes(taskId)) {
+            updateTask(taskId, {
+              title: task.title.trim(),
+              description: task.description,
+              category: task.category,
+              assignee: task.assignee.trim(),
+              dueDate: task.dueDate,
+              priority: task.priority,
+              status: task.status,
+              framework: controlForm.framework || project.framework,
+              sourceProjectId: project.id,
+              sourceControlId: editingControl.id,
+              sourceControlCode: editingControl.controlCode || '',
+            });
+          }
+        }
+        const retainedTaskIds = new Set(nextTaskIds);
+        for (const taskId of previousTaskIds) {
+          if (!retainedTaskIds.has(taskId)) deleteTask(taskId);
+        }
         setProjectControls(prev => prev.map(c => c.id === updated.id ? updated : c));
         setEditingControl(null);
+      } else {
+        for (const taskId of createdTaskIds) deleteTask(taskId);
+        setAttachmentError(t('projects.saveControlFailed'));
       }
     } finally {
       setSavingControl(false);
@@ -1183,7 +1356,7 @@ export default function ProjectDetailPage() {
                       </span>
                     </button>
                     {!collapsed && (
-                      <div className="p-3 space-y-2 border-t border-gray-100">
+                      <div className="p-3 border-t border-gray-200">
                         {items.map(c => {
                           const hasEvidence = controlHasEvidence(c);
                           return (
@@ -1222,7 +1395,7 @@ export default function ProjectDetailPage() {
                                   <p className="text-xs text-gray-400 mt-1">{c.owner || '—'}</p>
                                 </div>
                                 {canEditControl && (
-                                <button onClick={() => openEditControl(c)} className="text-xs text-brand-600 font-medium shrink-0">{t('common.edit')}</button>
+                                <button onClick={() => openEditControl(c)} className="text-xs text-brand-600 hover:text-brand-800 font-medium shrink-0">{t('common.edit')}</button>
                                 )}
                               </div>
                               {hasEvidence && (
@@ -1336,7 +1509,7 @@ export default function ProjectDetailPage() {
                       <p className="text-xs text-gray-400 mt-1">{c.framework} · {c.category} · {c.owner}</p>
                     </div>
                     {canEditControl && (
-                    <button onClick={() => openEditControl(c)} className="text-xs text-brand-600 font-medium shrink-0">{t('common.edit')}</button>
+                    <button onClick={() => openEditControl(c)} className="text-xs text-brand-600 hover:text-brand-800 font-medium shrink-0">{t('common.edit')}</button>
                     )}
                   </div>
                   {hasEvidence && (
@@ -1419,7 +1592,7 @@ export default function ProjectDetailPage() {
 
           <form onSubmit={handleAddTask} className="flex flex-wrap gap-2 mb-4 p-3 bg-gray-50 rounded-lg">
             <input type="text" value={newTaskTitle} onChange={e => setNewTaskTitle(e.target.value)} placeholder={t('projects.taskTitle')} className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm flex-1 min-w-[150px]" required />
-            <input type="text" value={newTaskAssignee} onChange={e => setNewTaskAssignee(e.target.value)} placeholder={t('projects.assignee')} className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm w-[140px]" />
+            <AssigneeInput value={newTaskAssignee} onChange={setNewTaskAssignee} placeholder={t('projects.assignee')} className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm w-[180px]" />
             <input type="date" value={newTaskDue} onChange={e => setNewTaskDue(e.target.value)} className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm w-[140px]" />
             <button type="submit" className="px-3 py-1.5 text-sm bg-brand-600 text-white rounded-lg hover:bg-brand-700">{t('common.add')}</button>
           </form>
@@ -1439,7 +1612,7 @@ export default function ProjectDetailPage() {
                   {editingTaskId === task.id ? (
                     <div className="flex-1 flex flex-wrap gap-2 items-center">
                       <input type="text" value={editTaskTitle} onChange={e => setEditTaskTitle(e.target.value)} className="px-2 py-1 border border-gray-300 rounded text-sm flex-1 min-w-[120px]" />
-                      <input type="text" value={editTaskAssignee} onChange={e => setEditTaskAssignee(e.target.value)} className="px-2 py-1 border border-gray-300 rounded text-sm w-[120px]" placeholder={t('projects.assignee')} />
+                      <AssigneeInput value={editTaskAssignee} onChange={setEditTaskAssignee} className="px-2 py-1 border border-gray-300 rounded text-sm w-[180px]" placeholder={t('projects.assignee')} />
                       <input type="date" value={editTaskDue} onChange={e => setEditTaskDue(e.target.value)} className="px-2 py-1 border border-gray-300 rounded text-sm w-[130px]" />
                       <button onClick={() => handleSaveTaskEdit(task.id)} className="px-2 py-1 text-xs bg-emerald-600 text-white rounded hover:bg-emerald-700">✓</button>
                       <button onClick={() => setEditingTaskId(null)} className="px-2 py-1 text-xs text-gray-500 hover:text-gray-700">✕</button>
@@ -1573,7 +1746,7 @@ export default function ProjectDetailPage() {
                               type="checkbox"
                               checked={items.includes(c.title)}
                               onChange={() => handleToggleControl(c.title)}
-                              className="rounded border-gray-300 shrink-0"
+                              className="rounded border-gray-300 text-brand-600 focus:ring-brand-500"
                             />
                             <span className="truncate">{controlLabel(c)}</span>
                           </label>
@@ -1727,7 +1900,7 @@ export default function ProjectDetailPage() {
                         <select value={editReviewStatus} onChange={e => setEditReviewStatus(e.target.value as any)} className="px-2 py-1 border border-gray-300 rounded text-xs">
                           <option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="changes_requested">Changes Requested</option>
                         </select>
-                        <input type="text" value={editReviewReviewer} onChange={e => setEditReviewReviewer(e.target.value)} className="px-2 py-1 border border-gray-300 rounded text-xs" placeholder="Reviewer" />
+                        <AssigneeInput value={editReviewReviewer} onChange={setEditReviewReviewer} className="px-2 py-1 border border-gray-300 rounded text-xs" placeholder="Reviewer" />
                       </div>
                       <textarea value={editReviewComments} onChange={e => setEditReviewComments(e.target.value)} className="w-full px-2 py-1 border border-gray-300 rounded text-xs" rows={2} />
                       <div className="flex gap-1">
@@ -1784,12 +1957,11 @@ export default function ProjectDetailPage() {
                     <option key={stage} value={stage}>{stage}</option>
                   ))}
                 </select>
-                <input
-                  type="text"
+                <AssigneeInput
                   value={newReviewReviewer}
-                  onChange={e => setNewReviewReviewer(e.target.value)}
+                  onChange={setNewReviewReviewer}
                   placeholder={t('projects.reviewerOptional')}
-                  className="px-2 py-1.5 border border-gray-300 rounded text-xs min-w-[160px]"
+                  className="px-2 py-1.5 border border-gray-300 rounded text-xs min-w-[180px]"
                 />
                 <input
                   type="text"
@@ -1849,13 +2021,7 @@ export default function ProjectDetailPage() {
                   <option key={stage} value={stage}>{stage}</option>
                 ))}
               </select>
-              <input
-                type="text"
-                value={newReviewReviewer}
-                onChange={e => setNewReviewReviewer(e.target.value)}
-                placeholder="Reviewer"
-                className="px-2 py-1.5 border border-gray-300 rounded text-xs"
-              />
+              <AssigneeInput value={newReviewReviewer} onChange={setNewReviewReviewer} placeholder="Reviewer" className="px-2 py-1.5 border border-gray-300 rounded text-xs" />
               <input
                 type="text"
                 value={newReviewComments}
@@ -2040,12 +2206,10 @@ export default function ProjectDetailPage() {
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">{t('common.owner')}</label>
-                  <input
-                    type="text"
+                  <AssigneeInput
                     value={addCustom.owner}
-                    onChange={e => setAddCustom({ ...addCustom, owner: e.target.value })}
+                    onChange={owner => setAddCustom({ ...addCustom, owner })}
                     placeholder="email@novapay.ua"
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
                   />
                   <p className="text-xs text-gray-500 mt-1">{t('projects.ownerEmailHint')}</p>
                 </div>
@@ -2102,10 +2266,9 @@ export default function ProjectDetailPage() {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">{t('common.owner')}</label>
-                  <input
-                    type="text"
+                  <AssigneeInput
                     value={controlForm.owner}
-                    onChange={e => setControlForm({ ...controlForm, owner: e.target.value })}
+                    onChange={owner => setControlForm({ ...controlForm, owner })}
                     disabled={isControlOwnerOnly}
                     placeholder="email@novapay.ua"
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm disabled:bg-gray-50 disabled:text-gray-500"
@@ -2131,6 +2294,33 @@ export default function ProjectDetailPage() {
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">{t('projects.controlSystems')}</label>
                 <p className="text-xs text-gray-500 mb-1.5">{t('projects.controlSystemsHint')}</p>
+                {controlForm.systemIds.length > 0 && (
+                  <div className="mb-3 rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2">
+                    <p className="text-xs font-medium text-gray-700">{t('projects.sharedSystemEvidence')}</p>
+                    <input
+                      type="text"
+                      value={sharedSystemEvidence.files}
+                      onChange={e => setSharedSystemEvidence(prev => ({ ...prev, files: e.target.value }))}
+                      placeholder={t('projects.evidenceManualPlaceholder')}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
+                    />
+                    <input
+                      type="text"
+                      value={sharedSystemEvidence.links}
+                      onChange={e => setSharedSystemEvidence(prev => ({ ...prev, links: e.target.value }))}
+                      placeholder="https://..."
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={applySharedSystemEvidence}
+                      disabled={!sharedSystemEvidence.files.trim() && !sharedSystemEvidence.links.trim()}
+                      className="px-3 py-1.5 text-xs font-medium bg-brand-600 text-white rounded hover:bg-brand-700 disabled:opacity-50"
+                    >
+                      {t('projects.applyEvidenceToSelectedSystems', { count: controlForm.systemIds.length })}
+                    </button>
+                  </div>
+                )}
                 {projectSystems.length === 0 ? (
                   <p className="text-xs text-gray-400 italic">{t('projects.controlSystemsNone')}</p>
                 ) : (
@@ -2173,6 +2363,15 @@ export default function ProjectDetailPage() {
                               {s.owner ? <span className="block text-xs text-gray-500">{t('projects.systemOwner')}: {s.owner}</span> : null}
                             </span>
                           </label>
+                          {checked && s.owner && (
+                            <button
+                              type="button"
+                              onClick={() => setControlForm(prev => ({ ...prev, owner: s.owner }))}
+                              className="ml-6 mt-1 text-xs text-brand-700 hover:text-brand-900"
+                            >
+                              {t('projects.useSystemOwner')}
+                            </button>
+                          )}
                           {checked && (
                             <div className="mt-2 ml-6 space-y-2 border-l-2 border-slate-100 pl-3">
                               <div>
@@ -2309,133 +2508,119 @@ export default function ProjectDetailPage() {
               </div>
 
               <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 space-y-3">
-                <div>
-                  <p className="text-sm font-semibold text-gray-900">{t('projects.mitigationAction')}</p>
-                  <p className="text-xs text-gray-500 mt-0.5">{t('projects.mitigationHint')}</p>
-                </div>
-                <div className="flex gap-4">
-                  <label className="inline-flex items-center gap-2 text-sm text-gray-800 cursor-pointer">
-                    <input
-                      type="radio"
-                      name="mitigation-enabled"
-                      checked={!controlForm.mitigation.enabled}
-                      onChange={() => setMitigationEnabled(false)}
-                    />
-                    {t('common.no')}
-                  </label>
-                  <label className="inline-flex items-center gap-2 text-sm text-gray-800 cursor-pointer">
-                    <input
-                      type="radio"
-                      name="mitigation-enabled"
-                      checked={controlForm.mitigation.enabled}
-                      onChange={() => setMitigationEnabled(true)}
-                    />
-                    {t('common.yes')}
-                  </label>
-                </div>
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={controlForm.mitigation.enabled}
+                    onChange={e => setMitigationEnabled(e.target.checked)}
+                    className="mt-1 rounded border-gray-300"
+                  />
+                  <span>
+                    <span className="block text-sm font-semibold text-gray-900">{t('projects.mitigationAction')}</span>
+                    <span className="block text-xs text-gray-500 mt-0.5">{t('projects.mitigationHint')}</span>
+                  </span>
+                </label>
                 {controlForm.mitigation.enabled && (
                   <div className="space-y-3 pt-1">
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">{t('tasks.title_')}</label>
-                      <input
-                        type="text"
-                        value={controlForm.mitigation.title}
-                        onChange={e => setControlForm({
-                          ...controlForm,
-                          mitigation: { ...controlForm.mitigation, title: e.target.value },
-                        })}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
-                        placeholder="Implement access control policy"
-                        required={controlForm.mitigation.enabled}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">{t('common.description')}</label>
-                      <textarea
-                        value={controlForm.mitigation.description}
-                        onChange={e => setControlForm({
-                          ...controlForm,
-                          mitigation: { ...controlForm.mitigation, description: e.target.value },
-                        })}
-                        className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
-                        rows={2}
-                        placeholder="Define and implement RBAC for all systems"
-                      />
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">{t('common.category')}</label>
-                        <input
-                          type="text"
-                          value={controlForm.mitigation.category}
-                          onChange={e => setControlForm({
-                            ...controlForm,
-                            mitigation: { ...controlForm.mitigation, category: e.target.value },
-                          })}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
-                          placeholder="Access Control"
-                        />
+                    {controlForm.mitigation.tasks.map((task, index) => (
+                      <div key={task.taskId || `draft-${index}`} className="rounded-lg border border-amber-200 bg-white p-3 space-y-3">
+                        <div className="flex items-center justify-between gap-3">
+                          <h4 className="text-sm font-medium text-gray-800">{t('projects.mitigationTaskNumber', { number: index + 1 })}</h4>
+                          <button
+                            type="button"
+                            onClick={() => setControlForm(prev => ({
+                              ...prev,
+                              mitigation: { ...prev.mitigation, tasks: prev.mitigation.tasks.filter((_, taskIndex) => taskIndex !== index) },
+                            }))}
+                            className="text-xs text-red-600 hover:text-red-800"
+                          >
+                            {t('common.delete')}
+                          </button>
+                        </div>
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 mb-1">{t('tasks.title_')}</label>
+                          <input
+                            type="text"
+                            value={task.title}
+                            onChange={e => updateMitigationTask(index, { title: e.target.value })}
+                            className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-sm font-medium text-gray-700 mb-1">{t('common.description')}</label>
+                          <textarea
+                            value={task.description}
+                            onChange={e => updateMitigationTask(index, { description: e.target.value })}
+                            className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                            rows={2}
+                          />
+                        </div>
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-sm font-medium text-gray-700 mb-1">{t('tasks.assignee')}</label>
+                            <AssigneeInput
+                              value={task.assignee}
+                              onChange={assignee => updateMitigationTask(index, { assignee })}
+                              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-sm font-medium text-gray-700 mb-1">{t('tasks.dueDate')}</label>
+                            <input
+                              type="date"
+                              value={task.dueDate}
+                              onChange={e => updateMitigationTask(index, { dueDate: e.target.value })}
+                              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                              required
+                            />
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-3 gap-3">
+                          <div>
+                            <label className="block text-sm font-medium text-gray-700 mb-1">{t('common.category')}</label>
+                            <input
+                              type="text"
+                              value={task.category}
+                              onChange={e => updateMitigationTask(index, { category: e.target.value })}
+                              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-sm font-medium text-gray-700 mb-1">{t('tasks.priority')}</label>
+                            <select
+                              value={task.priority}
+                              onChange={e => updateMitigationTask(index, { priority: e.target.value as TaskPriority })}
+                              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                            >
+                              {(Object.keys(t('tasks.priorities', { returnObjects: true }) as object)).map(priority => (
+                                <option key={priority} value={priority}>{t(`tasks.priorities.${priority}`)}</option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-sm font-medium text-gray-700 mb-1">{t('common.status')}</label>
+                            <select
+                              value={task.status}
+                              onChange={e => updateMitigationTask(index, { status: e.target.value as TaskStatus })}
+                              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                            >
+                              {(Object.keys(t('tasks.statuses', { returnObjects: true }) as object)).map(status => (
+                                <option key={status} value={status}>{t(`tasks.statuses.${status}`)}</option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+                        {task.taskId && <p className="text-xs text-emerald-700">{t('projects.mitigationLinkedTask')}</p>}
                       </div>
-                      <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">{t('tasks.assignee')}</label>
-                        <input
-                          type="text"
-                          value={controlForm.mitigation.assignee}
-                          onChange={e => setControlForm({
-                            ...controlForm,
-                            mitigation: { ...controlForm.mitigation, assignee: e.target.value },
-                          })}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
-                        />
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-3 gap-3">
-                      <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">{t('tasks.dueDate')}</label>
-                        <input
-                          type="date"
-                          value={controlForm.mitigation.dueDate}
-                          onChange={e => setControlForm({
-                            ...controlForm,
-                            mitigation: { ...controlForm.mitigation, dueDate: e.target.value },
-                          })}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">{t('tasks.priority')}</label>
-                        <select
-                          value={controlForm.mitigation.priority}
-                          onChange={e => setControlForm({
-                            ...controlForm,
-                            mitigation: { ...controlForm.mitigation, priority: e.target.value as TaskPriority },
-                          })}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
-                        >
-                          {(Object.keys(t('tasks.priorities', { returnObjects: true }) as object)).map(p => (
-                            <option key={p} value={p}>{t(`tasks.priorities.${p}`)}</option>
-                          ))}
-                        </select>
-                      </div>
-                      <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1">{t('common.status')}</label>
-                        <select
-                          value={controlForm.mitigation.status}
-                          onChange={e => setControlForm({
-                            ...controlForm,
-                            mitigation: { ...controlForm.mitigation, status: e.target.value as TaskStatus },
-                          })}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
-                        >
-                          {(Object.keys(t('tasks.statuses', { returnObjects: true }) as object)).map(s => (
-                            <option key={s} value={s}>{t(`tasks.statuses.${s}`)}</option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-                    {controlForm.mitigation.taskId && (
-                      <p className="text-xs text-emerald-700">{t('projects.mitigationLinkedTask')}</p>
-                    )}
+                    ))}
+                    <button
+                      type="button"
+                      onClick={addMitigationTask}
+                      className="px-3 py-1.5 text-sm font-medium border border-amber-300 text-amber-900 rounded-lg hover:bg-amber-100"
+                    >
+                      + {t('projects.addMitigationTask')}
+                    </button>
                   </div>
                 )}
               </div>
@@ -2508,94 +2693,146 @@ export default function ProjectDetailPage() {
                   )}
                 </div>
                 {controlForm.evidence.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 mb-2">
-                    {controlForm.evidence.map(file => (
-                      <span key={file} className="inline-flex items-center gap-1 text-xs bg-blue-50 text-blue-700 px-2 py-1 rounded">
-                        {file}
-                        <button
-                          type="button"
-                          onClick={() => removeEvidenceItem(file)}
-                          className="text-blue-500 hover:text-blue-800 leading-none"
-                          aria-label={t('common.delete')}
-                        >
-                          ×
-                        </button>
-                      </span>
-                    ))}
-                  </div>
+                  <p className="text-xs text-gray-500 mb-3">{t('projects.evidenceSearchHint')}</p>
                 )}
-                <label className="block text-xs font-medium text-gray-500 mb-1">{t('projects.evidenceManualLabel')}</label>
-                <input
-                  type="text"
-                  value={controlForm.evidence.join(', ')}
-                  onChange={e => setControlForm({
-                    ...controlForm,
-                    evidence: e.target.value.split(',').map(s => s.trim()).filter(Boolean),
-                  })}
-                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm"
-                  placeholder={t('projects.evidenceManualPlaceholder')}
-                />
-                <p className="text-xs text-gray-500 mt-1">{t('projects.evidenceSearchHint')}</p>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">{t('database.evidenceLinks')}</label>
-                <input
-                  type="text"
-                  value={controlForm.evidenceLinks.join(', ')}
-                  onChange={e => setControlForm({
-                    ...controlForm,
-                    evidenceLinks: e.target.value.split(',').map(s => s.trim()).filter(Boolean),
-                  })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
-                  placeholder="https://..."
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">{t('database.attachments')}</label>
-                <p className="text-xs text-gray-500 mb-2">{t('projects.attachmentsHint')}</p>
-                {(editingControl.attachments || []).length > 0 && (
-                  <ul className="space-y-1.5 mb-3">
-                    {editingControl.attachments.map(att => (
-                      <li key={att.id} className="flex items-center justify-between gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm">
+
+                <p className="text-xs text-gray-500 mb-2">{t('projects.evidenceNotesHint')}</p>
+                <ul className="space-y-2 mb-3">
+                  {controlForm.evidence.map(file => (
+                    <li key={`file-${file}`} className="rounded-lg border border-gray-200 p-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-medium text-gray-900 truncate">📄 {file}</span>
+                        <button type="button" onClick={() => removeEvidenceItem(file)} className="text-xs text-red-600 hover:text-red-800 shrink-0">{t('common.delete')}</button>
+                      </div>
+                      <input
+                        type="text"
+                        value={controlForm.evidenceNotes[`file:${file}`] || ''}
+                        onChange={e => setEvidenceNote(`file:${file}`, e.target.value)}
+                        placeholder={t('projects.evidenceCommentPlaceholder')}
+                        className="mt-1.5 w-full px-2 py-1 border border-gray-200 rounded text-xs"
+                      />
+                    </li>
+                  ))}
+                  {controlForm.evidenceLinks.map(url => (
+                    <li key={`link-${url}`} className="rounded-lg border border-gray-200 p-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <a href={url} target="_blank" rel="noopener noreferrer" className="text-sm font-medium text-brand-700 hover:underline truncate">🔗 {url}</a>
+                        <button type="button" onClick={() => removeEvidenceLink(url)} className="text-xs text-red-600 hover:text-red-800 shrink-0">{t('common.delete')}</button>
+                      </div>
+                      <input
+                        type="text"
+                        value={controlForm.evidenceNotes[`link:${url}`] || ''}
+                        onChange={e => setEvidenceNote(`link:${url}`, e.target.value)}
+                        placeholder={t('projects.evidenceCommentPlaceholder')}
+                        className="mt-1.5 w-full px-2 py-1 border border-gray-200 rounded text-xs"
+                      />
+                    </li>
+                  ))}
+                  {(editingControl.attachments || []).map(att => (
+                    <li key={`att-${att.id}`} className="rounded-lg border border-gray-200 p-2.5">
+                      <div className="flex items-center justify-between gap-2">
                         <div className="min-w-0">
                           {att.storedName ? (
-                            <a href={attachmentUrl(editingControl.id, att)} className="text-brand-700 hover:underline font-medium truncate block" target="_blank" rel="noopener noreferrer">
+                            <a href={attachmentUrl(editingControl.id, att)} className="text-sm font-medium text-brand-700 hover:underline truncate block" target="_blank" rel="noopener noreferrer">
                               📎 {att.name}
                             </a>
                           ) : (
-                            <span className="font-medium text-gray-800 truncate block">📎 {att.name}</span>
+                            <span className="text-sm font-medium text-gray-800 truncate block">📎 {att.name}</span>
                           )}
                           <span className="text-xs text-gray-400">
-                            {[formatFileSize(att.size), att.uploadedAt ? new Date(att.uploadedAt).toLocaleString() : ''].filter(Boolean).join(' · ')}
+                            {formatFileSize(att.size)}
                           </span>
                         </div>
                         {canAttach && (
-                        <button
-                          type="button"
-                          onClick={() => deleteControlAttachment(att)}
-                          className="text-xs text-red-600 hover:text-red-800 font-medium shrink-0"
-                        >
-                          {t('common.delete')}
-                        </button>
+                          <button type="button" onClick={() => deleteControlAttachment(att)} className="text-xs text-red-600 hover:text-red-800 font-medium shrink-0">
+                            {t('common.delete')}
+                          </button>
                         )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {canAttach && (
-                <label className="inline-flex items-center gap-2 px-3 py-2 border border-dashed border-gray-300 rounded-lg text-sm text-gray-700 hover:bg-gray-50 cursor-pointer">
-                  <input
-                    type="file"
-                    multiple
-                    className="hidden"
-                    disabled={uploadingFiles}
-                    onChange={e => {
-                      void uploadControlFiles(e.target.files);
-                      e.target.value = '';
-                    }}
-                  />
-                  {uploadingFiles ? t('projects.uploading') : `+ ${t('projects.addAttachments')}`}
-                </label>
+                      </div>
+                      <input
+                        type="text"
+                        value={controlForm.evidenceNotes[`attachment:${att.id}`] || ''}
+                        onChange={e => setEvidenceNote(`attachment:${att.id}`, e.target.value)}
+                        placeholder={t('projects.evidenceCommentPlaceholder')}
+                        className="mt-1.5 w-full px-2 py-1 border border-gray-200 rounded text-xs"
+                      />
+                    </li>
+                  ))}
+                  {controlForm.evidence.length === 0 && controlForm.evidenceLinks.length === 0 && (editingControl.attachments || []).length === 0 && (
+                    <li className="text-xs text-gray-400 italic">{t('projects.evidenceEmpty')}</li>
+                  )}
+                </ul>
+
+                {showAddEvidenceRow ? (
+                  <div className="rounded-lg border border-dashed border-gray-300 bg-gray-50 p-3 space-y-2">
+                    <div className="flex gap-4 text-sm">
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input type="radio" checked={newEvidenceType === 'link'} onChange={() => setNewEvidenceType('link')} />
+                        {t('projects.evidenceTypeLink')}
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input type="radio" checked={newEvidenceType === 'file'} onChange={() => setNewEvidenceType('file')} />
+                        {t('projects.evidenceTypeFile')}
+                      </label>
+                    </div>
+                    {newEvidenceType === 'link' && (
+                      <input
+                        type="text"
+                        value={newEvidenceValue}
+                        onChange={e => setNewEvidenceValue(e.target.value)}
+                        placeholder="https://..."
+                        className="w-full px-2 py-1.5 border border-gray-300 rounded text-sm"
+                      />
+                    )}
+                    <input
+                      type="text"
+                      value={newEvidenceComment}
+                      onChange={e => setNewEvidenceComment(e.target.value)}
+                      placeholder={t('projects.evidenceCommentPlaceholder')}
+                      className="w-full px-2 py-1.5 border border-gray-300 rounded text-sm"
+                    />
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => { setShowAddEvidenceRow(false); setNewEvidenceValue(''); setNewEvidenceComment(''); }}
+                                               className="px-3 py-1.5 text-xs text-gray-600"
+                      >
+                        {t('common.cancel')}
+                      </button>
+                        {newEvidenceType === 'link' ? (
+                          <button
+                            type="button"
+                            disabled={!newEvidenceValue.trim()}
+                            onClick={addEvidenceLinkRow}
+                            className="px-3 py-1.5 text-xs bg-brand-600 text-white rounded hover:bg-brand-700 disabled:opacity-50"
+                          >
+                            {t('common.add')}
+                          </button>
+                        ) : canAttach ? (
+                          <label className="px-3 py-1.5 text-xs bg-brand-600 text-white rounded hover:bg-brand-700 cursor-pointer">
+                            {uploadingFiles ? t('projects.uploading') : t('projects.chooseFile')}
+                            <input
+                              type="file"
+                              multiple
+                              className="hidden"
+                              disabled={uploadingFiles}
+                              onChange={e => {
+                                void uploadControlFiles(e.target.files, newEvidenceComment);
+                                e.target.value = '';
+                              }}
+                            />
+                          </label>
+                        ) : null}
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowAddEvidenceRow(true)}
+                    className="px-3 py-1.5 text-sm border border-dashed border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50"
+                  >
+                    + {t('projects.addEvidenceLine')}
+                  </button>
                 )}
                 {attachmentError && <p className="text-xs text-red-600 mt-1.5">{attachmentError}</p>}
               </div>

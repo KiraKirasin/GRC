@@ -29,6 +29,7 @@ import {
   notifyTaskAssigned,
   resolveUserEmail,
 } from './email/notifications.js';
+import { controlAssessmentStatus, normalizeControlAssessment } from './control-status.js';
 
 const UPLOAD_ROOT = path.resolve(
   process.env.UPLOAD_DIR || path.join(process.cwd(), 'uploads', 'projects')
@@ -72,17 +73,9 @@ function decodeAttachmentNameSafe(value: unknown): string {
 }
 
 function decodeAttachmentName(value: unknown): string {
-  const name = String(value || 'file');
-  if ([...name].some((char) => {
-    const code = char.charCodeAt(0);
-    return code >= 0x0400 && code <= 0x04ff;
-  })) return name;
   // Busboy can expose UTF-8 multipart filenames as Latin-1 mojibake (for example, "Ð..."),
   // while correctly decoded filenames already contain Cyrillic characters.
-  if (/[00-ff]/u.test(name)) return name;
-  const decoded = Buffer.from(name, 'latin1').toString('utf8');
-  if (decoded.includes('\uFFFD')) return name;
-  return decoded.includes('ffd') ? name : decoded;
+  return decodeAttachmentNameSafe(value);
 }
 
 function normalizeAttachments(raw: unknown[]): ControlAttachmentMeta[] {
@@ -129,8 +122,34 @@ function normalizeMitigation(raw: unknown): {
   priority: string;
   status: string;
   taskId?: string;
+  taskIds: string[];
+  tasks: Array<{
+    taskId?: string;
+    title: string;
+    description: string;
+    category: string;
+    assignee: string;
+    dueDate: string;
+    priority: string;
+    status: string;
+  }>;
 } {
   const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const tasks = Array.isArray(o.tasks)
+    ? o.tasks.map((rawTask) => {
+        const task = rawTask && typeof rawTask === 'object' ? rawTask as Record<string, unknown> : {};
+        return {
+          ...(task.taskId ? { taskId: String(task.taskId) } : {}),
+          title: String(task.title || ''),
+          description: String(task.description || ''),
+          category: String(task.category || ''),
+          assignee: String(task.assignee || ''),
+          dueDate: String(task.dueDate || ''),
+          priority: String(task.priority || 'medium'),
+          status: String(task.status || 'remaining'),
+        };
+      })
+    : [];
   return {
     enabled: Boolean(o.enabled),
     title: String(o.title || ''),
@@ -140,6 +159,8 @@ function normalizeMitigation(raw: unknown): {
     dueDate: String(o.dueDate || ''),
     priority: String(o.priority || 'medium'),
     status: String(o.status || 'remaining'),
+    taskIds: Array.isArray(o.taskIds) ? o.taskIds.map(String).filter(Boolean) : [],
+    tasks,
     ...(o.taskId ? { taskId: String(o.taskId) } : {}),
   };
 }
@@ -162,7 +183,18 @@ function normalizeSystemEvidence(raw: unknown): Record<string, { evidence: strin
   return normalizeAssetEvidence(raw);
 }
 
-function serializeProjectControl(control: {
+function normalizeEvidenceNotes(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, string> = {};
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (!key || key.length > 300) continue;
+    const comment = String(val ?? '').trim().slice(0, 2000);
+    if (comment) out[key] = comment;
+  }
+  return out;
+}
+
+function serializeProjectControl<T extends {
   evidence: string;
   evidenceLinks: string;
   attachments: string;
@@ -172,9 +204,11 @@ function serializeProjectControl(control: {
   assetIds?: string;
   assetEvidence?: string;
   systemEvidence?: string;
-} & Record<string, unknown>) {
+  evidenceNotes?: string;
+}>(control: T) {
   return {
     ...control,
+    ...controlAssessmentStatus(control),
     evidence: parseJsonArray<string>(control.evidence),
     evidenceLinks: parseJsonArray<string>(control.evidenceLinks),
     attachments: normalizeAttachments(parseJsonArray(control.attachments)),
@@ -184,6 +218,7 @@ function serializeProjectControl(control: {
     assetIds: parseJsonArray<string>(control.assetIds || '[]'),
     assetEvidence: normalizeAssetEvidence(parseJsonObject(control.assetEvidence || '{}')),
     systemEvidence: normalizeSystemEvidence(parseJsonObject(control.systemEvidence || '{}')),
+    evidenceNotes: normalizeEvidenceNotes(parseJsonObject(control.evidenceNotes || '{}')),
   };
 }
 
@@ -411,6 +446,7 @@ export function registerProjectRoutes(app: Express, prisma: PrismaClient) {
           source: c.source,
           accessList: c.accessList,
           lastReviewed: c.lastReviewed,
+          ...normalizeControlAssessment(c as unknown as Record<string, unknown>),
         }));
         await prisma.projectControl.createMany({ data: batch });
       }
@@ -487,6 +523,7 @@ export function registerProjectRoutes(app: Express, prisma: PrismaClient) {
       if (body.tasks !== undefined) data.tasks = JSON.stringify(body.tasks);
       if (body.reviews !== undefined) data.reviews = JSON.stringify(body.reviews);
       if (body.findings !== undefined) data.findings = JSON.stringify(body.findings);
+      Object.assign(data, normalizeControlAssessment({ ...existing, ...body }));
 
       const project = await prisma.project.update({ where: { id: req.params.id }, data });
       const count = await prisma.projectControl.count({ where: { projectId: project.id } });
@@ -833,6 +870,7 @@ export function registerProjectRoutes(app: Express, prisma: PrismaClient) {
               source: c.source,
               accessList: c.accessList,
               lastReviewed: c.lastReviewed,
+              ...normalizeControlAssessment(c as unknown as Record<string, unknown>),
             },
           });
           createdControls.push(serializeProjectControl(row));
@@ -1007,6 +1045,7 @@ export function registerProjectRoutes(app: Express, prisma: PrismaClient) {
       if (body.evidence !== undefined) data.evidence = JSON.stringify(body.evidence);
       if (body.evidenceLinks !== undefined) data.evidenceLinks = JSON.stringify(body.evidenceLinks);
       if (body.attachments !== undefined) data.attachments = JSON.stringify(body.attachments);
+      if (body.evidenceNotes !== undefined) data.evidenceNotes = JSON.stringify(normalizeEvidenceNotes(body.evidenceNotes));
       if (body.accessList !== undefined) data.accessList = JSON.stringify(body.accessList);
       if (body.mitigation !== undefined) data.mitigation = JSON.stringify(normalizeMitigation(body.mitigation));
       if (body.systemIds !== undefined) {
@@ -1066,13 +1105,15 @@ export function registerProjectRoutes(app: Express, prisma: PrismaClient) {
         }
         data.systemEvidence = JSON.stringify(filteredEv);
       }
+      Object.assign(data, normalizeControlAssessment({ ...existing, ...body }));
 
       const updated = await prisma.projectControl.update({ where: { id: existing.id }, data });
 
       const fields = [
         'title', 'description', 'organizationDescription', 'framework', 'category', 'status', 'owner',
+        'implementationStatus', 'evidenceStatus', 'designAssessment', 'operatingEffectiveness',
         'controlDesign', 'source', 'lastReviewed', 'controlCode',
-        'evidence', 'evidenceLinks', 'attachments', 'accessList', 'mitigation', 'systemIds', 'systemEvidence', 'assetIds', 'assetEvidence',
+        'evidence', 'evidenceLinks', 'attachments', 'evidenceNotes', 'accessList', 'mitigation', 'systemIds', 'systemEvidence', 'assetIds', 'assetEvidence',
       ];
       await auditFromRequest(prisma, req, {
         category: 'data',
@@ -1467,6 +1508,105 @@ export function registerProjectRoutes(app: Express, prisma: PrismaClient) {
     } catch (error) {
       console.error(error);
       res.status(500).json({ error: 'Failed to delete attachment' });
+    }
+  });
+
+  app.post('/api/projects/:id/controls/:controlId/send-owner-email', requirePermission('project-controls:write', 'project-controls:review'), async (req, res) => {
+    try {
+      const control = await prisma.projectControl.findFirst({
+        where: { id: req.params.controlId, projectId: req.params.id },
+      });
+      if (!control) return res.status(404).json({ error: 'Project control not found' });
+
+      const project = await prisma.project.findUnique({ where: { id: req.params.id } });
+      if (!project) return res.status(404).json({ error: 'Project not found' });
+
+      const owner = String(control.owner || '').trim();
+      if (!owner) return res.status(400).json({ error: 'Control owner is not assigned' });
+      const resolved = await resolveUserEmail(prisma, owner);
+      if (!resolved) return res.status(404).json({ error: 'Control owner is not an active system user' });
+
+      await notifyControlAssigned({
+        prisma,
+        toEmail: resolved.email,
+        toName: resolved.name,
+        controlCode: control.controlCode || '',
+        controlTitle: control.title,
+        projectId: project.id,
+        projectTitle: project.title,
+        assignedBy: req.user?.email || req.user?.name,
+      });
+
+      await auditFromRequest(prisma, req, {
+        category: 'security',
+        action: 'email',
+        severity: 'info',
+        success: true,
+        entityType: 'project_control',
+        entityId: control.id,
+        entityLabel: control.controlCode || control.title,
+        summary: `Sent control assignment email to ${resolved.email}`,
+        metadata: { projectId: project.id, template: 'control_assigned' },
+      });
+
+      res.json({ ok: true, email: resolved.email });
+    } catch (error) {
+      console.error('[email] Failed to send control owner assignment email', error);
+      res.status(500).json({ error: 'Failed to send control owner email' });
+    }
+  });
+
+  app.post('/api/projects/:id/controls/:controlId/send-task-email/:taskId', requirePermission('project-controls:write', 'project-controls:review'), async (req, res) => {
+    try {
+      const control = await prisma.projectControl.findFirst({
+        where: { id: req.params.controlId, projectId: req.params.id },
+      });
+      if (!control) return res.status(404).json({ error: 'Project control not found' });
+
+      const mitigation = normalizeMitigation(parseJsonObject(control.mitigation || '{}'));
+      const task = mitigation.tasks.find((item) => item.taskId === req.params.taskId)
+        || (mitigation.taskId === req.params.taskId
+          ? {
+              taskId: mitigation.taskId,
+              title: mitigation.title,
+              description: mitigation.description,
+              assignee: mitigation.assignee,
+              dueDate: mitigation.dueDate,
+            }
+          : undefined);
+      if (!task) return res.status(404).json({ error: 'Mitigation task not found' });
+
+      const assignee = String(task.assignee || '').trim();
+      if (!assignee) return res.status(400).json({ error: 'Task assignee is not assigned' });
+      const resolved = await resolveUserEmail(prisma, assignee);
+      if (!resolved) return res.status(404).json({ error: 'Task assignee is not an active system user' });
+
+      await notifyTaskAssigned({
+        prisma,
+        toEmail: resolved.email,
+        toName: resolved.name,
+        taskTitle: task.title,
+        taskDescription: task.description,
+        dueDate: task.dueDate,
+        taskUrl: `${process.env.APP_ORIGIN || 'http://localhost:5200'}/projects/${req.params.id}`,
+      });
+
+      await auditFromRequest(prisma, req, {
+        category: 'security',
+        action: 'email',
+        severity: 'info',
+        success: true,
+        entityType: 'project_control_task',
+        entityId: task.taskId || '',
+        entityLabel: task.title,
+        summary: `Sent task assignment email to ${resolved.email}`,
+        metadata: { projectId: req.params.id, controlId: control.id, template: 'task_assigned' },
+      });
+
+      res.json({ ok: true, email: resolved.email });
+    } catch (error) {
+      console.error('[email] Failed to send task assignment email', error);
+      res.status(500).json({ error: 'Failed to send task assignment email' });
     }
   });
 }

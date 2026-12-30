@@ -6,11 +6,31 @@ export type SendMailInput = {
   subject: string;
   text: string;
   html?: string;
+  sensitive?: boolean;
+};
+
+export type SmtpOverride = {
+  host: string;
+  port: number;
+  secure: boolean;
+  fromAddress: string;
 };
 
 let transporter: Transporter | null | undefined;
+let dbOverride: SmtpOverride | null = null;
+
+/** Set/replace the DB-backed SMTP config (takes precedence over SMTP_* env vars). Pass null to clear. */
+export function setSmtpOverride(next: SmtpOverride | null): void {
+  dbOverride = next;
+  transporter = undefined;
+}
+
+export function getSmtpOverride(): SmtpOverride | null {
+  return dbOverride;
+}
 
 function smtpConfigured(): boolean {
+  if (dbOverride) return Boolean(dbOverride.host && dbOverride.fromAddress);
   return Boolean(process.env.SMTP_HOST && process.env.SMTP_FROM);
 }
 
@@ -20,14 +40,19 @@ function getTransporter(): Transporter | null {
     transporter = null;
     return null;
   }
-  const port = Number(process.env.SMTP_PORT || 587);
-  const secure = process.env.SMTP_SECURE === 'true' || port === 465;
+  const host = dbOverride?.host || process.env.SMTP_HOST;
+  const port = dbOverride ? dbOverride.port : Number(process.env.SMTP_PORT || 587);
+  const secure = dbOverride ? dbOverride.secure : (process.env.SMTP_SECURE === 'true' || port === 465);
   transporter = nodemailer.createTransport({
-    host: process.env.SMTP_HOST,
+    host,
     port,
     secure,
+    // Internal relays on a plaintext port often advertise STARTTLS with a
+    // certificate Node won't trust; opportunistic upgrade then fails with
+    // ESOCKET. Skip it entirely when the config doesn't request TLS.
+    ignoreTLS: !secure,
     auth:
-      process.env.SMTP_USER
+      !dbOverride && process.env.SMTP_USER
         ? {
             user: process.env.SMTP_USER,
             pass: process.env.SMTP_PASS || '',
@@ -39,6 +64,12 @@ function getTransporter(): Transporter | null {
 
 export function isEmailEnabled(): boolean {
   return smtpConfigured();
+}
+
+export async function verifySmtpConnection(): Promise<void> {
+  const transport = getTransporter();
+  if (!transport) throw new Error('SMTP is not configured');
+  await transport.verify();
 }
 
 export function appOrigin(): string {
@@ -57,14 +88,14 @@ export async function sendMail(input: SendMailInput): Promise<{ sent: boolean; m
     return { sent: false, mode: 'log' };
   }
 
-  const from = process.env.SMTP_FROM || 'noreply@localhost';
+  const from = dbOverride?.fromAddress || process.env.SMTP_FROM || 'noreply@localhost';
   const transport = getTransporter();
 
   if (!transport) {
-    console.info(
-      `[email:log] to=${toList.join(',')} subject=${JSON.stringify(input.subject)}\n${input.text}`,
-    );
-    return { sent: true, mode: 'log' };
+    console.info(input.sensitive
+      ? `[email:log] sensitive email not sent to=${toList.join(',')} subject=${JSON.stringify(input.subject)}`
+      : `[email:log] to=${toList.join(',')} subject=${JSON.stringify(input.subject)}\n${input.text}`);
+    return { sent: !input.sensitive, mode: 'log' };
   }
 
   try {
@@ -78,9 +109,9 @@ export async function sendMail(input: SendMailInput): Promise<{ sent: boolean; m
     return { sent: true, mode: 'smtp' };
   } catch (error) {
     console.error('[email] Failed to send:', error);
-    console.info(
-      `[email:fallback-log] to=${toList.join(',')} subject=${JSON.stringify(input.subject)}\n${input.text}`,
-    );
+    console.info(input.sensitive
+      ? `[email:fallback-log] sensitive email not sent to=${toList.join(',')} subject=${JSON.stringify(input.subject)}`
+      : `[email:fallback-log] to=${toList.join(',')} subject=${JSON.stringify(input.subject)}\n${input.text}`);
     return { sent: false, mode: 'log' };
   }
 }

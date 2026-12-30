@@ -23,6 +23,7 @@ export interface AuthUser {
   /** JWT exp (unix seconds) */
   exp?: number;
   tokenVersion?: number;
+  mustChangePassword?: boolean;
 }
 
 declare global {
@@ -87,7 +88,7 @@ export function createAuthenticateUnlessPublic(prisma: PrismaClient) {
 
       const user = await prisma.user.findUnique({
         where: { id: payload.sub },
-        select: { id: true, active: true, tokenVersion: true },
+        select: { id: true, active: true, tokenVersion: true, mustChangePassword: true },
       });
       if (!user || !user.active) {
         res.status(401).json({ error: 'User not found or inactive' });
@@ -112,7 +113,17 @@ export function createAuthenticateUnlessPublic(prisma: PrismaClient) {
         jti: payload.jti,
         exp: payload.exp,
         tokenVersion: user.tokenVersion,
+        mustChangePassword: user.mustChangePassword,
       };
+      if (
+        user.mustChangePassword &&
+        pathname !== '/api/auth/me' &&
+        pathname !== '/api/auth/change-password' &&
+        pathname !== '/api/auth/logout'
+      ) {
+        res.status(403).json({ error: 'Password change required', code: 'PASSWORD_CHANGE_REQUIRED' });
+        return;
+      }
       next();
     } catch (error) {
       console.error(error);

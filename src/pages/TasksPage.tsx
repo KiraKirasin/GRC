@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCompliance } from '../context/ComplianceContext';
 import { usePermission } from '../context/AuthContext';
+import AssigneeInput from '../components/AssigneeInput';
 import { GRCTask, TaskStatus, TaskPriority, FRAMEWORKS } from '../types';
 
 const emptyForm = { title: '', description: '', status: 'remaining' as TaskStatus, priority: 'medium' as TaskPriority, framework: '', category: '', assignee: '', dueDate: '' };
@@ -127,7 +128,7 @@ export default function TasksPage() {
                 <div><label className="block text-sm font-medium text-gray-700 mb-1">{t('common.category')}</label><input type="text" value={form.category} onChange={e => setForm({ ...form, category: e.target.value })} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm" /></div>
               </div>
               <div className="grid grid-cols-2 gap-4">
-                <div><label className="block text-sm font-medium text-gray-700 mb-1">{t('tasks.assignee')}</label><input type="text" value={form.assignee} onChange={e => setForm({ ...form, assignee: e.target.value })} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm" /></div>
+                <div><label className="block text-sm font-medium text-gray-700 mb-1">{t('tasks.assignee')}</label><AssigneeInput value={form.assignee} onChange={assignee => setForm({ ...form, assignee })} /></div>
                 <div><label className="block text-sm font-medium text-gray-700 mb-1">{t('tasks.dueDate')}</label><input type="date" value={form.dueDate} onChange={e => setForm({ ...form, dueDate: e.target.value })} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm" /></div>
               </div>
               <div className="grid grid-cols-2 gap-4">

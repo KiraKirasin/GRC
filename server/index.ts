@@ -12,6 +12,7 @@ import { requirePermission } from './auth/middleware.js';
 import { registerAuditRoutes } from './audit-routes.js';
 import { auditFromRequest, computeChanges } from './audit.js';
 import { registerCopilotRoutes } from './copilot/routes.js';
+import { registerCopilotAdminRoutes } from './copilot/admin-routes.js';
 import { registerSystemRoutes } from './systems.js';
 import { registerAssetRoutes } from './assets.js';
 import { registerInformationSystemRoutes } from './information-systems.js';
@@ -20,10 +21,23 @@ import { backfillMissingSystemCodes } from './is-registry-codes.js';
 import { actsAsControlOwner, userOwnsControl } from './auth/ownership.js';
 import { roleForCompany } from './auth/permissions.js';
 import { registerEmailTemplateRoutes } from './email/template-routes.js';
+import { registerCompanyRoutes } from './companies.js';
+import { setSmtpOverride } from './email/mailer.js';
+import { controlAssessmentStatus, normalizeControlAssessment } from './control-status.js';
+import { registerDashboardPreferenceRoutes } from './dashboard-preferences.js';
+import { registerRiskRoutes } from './risks.js';
+import { registerDocumentRoutes } from './documents.js';
+import { registerEvidenceRoutes } from './evidence.js';
 
 const PORT = Number(process.env.PORT || 3100);
 const adapter = new PrismaLibSql({ url: process.env.DATABASE_URL || 'file:./grc.db' });
 const prisma = new PrismaClient({ adapter });
+
+void prisma.smtpSetting.findUnique({ where: { id: 'default' } })
+  .then((saved) => {
+    if (saved) setSmtpOverride({ host: saved.host, port: saved.port, secure: saved.secure, fromAddress: saved.fromAddress });
+  })
+  .catch((err) => console.error('[email] Failed to load SMTP settings:', err));
 
 const app = express();
 // Needed so express-rate-limit keys by real client IP behind Caddy/proxy.
@@ -37,8 +51,10 @@ app.use(express.json({ limit: '1mb' }));
 app.use(createAuthenticateUnlessPublic(prisma));
 
 registerAuthRoutes(app, prisma);
+registerCompanyRoutes(app, prisma);
 registerAuditRoutes(app, prisma);
 registerEmailTemplateRoutes(app, prisma);
+registerDashboardPreferenceRoutes(app, prisma);
 
 function parseJsonArray<T>(value: string, fallback: T[] = []): T[] {
   try {
@@ -52,6 +68,7 @@ function parseJsonArray<T>(value: string, fallback: T[] = []): T[] {
 function serializeControl(control: NonNullable<Awaited<ReturnType<typeof prisma.gRCControl.findFirst>>>) {
   return {
     ...control,
+    ...controlAssessmentStatus(control as unknown as Record<string, unknown>),
     evidence: parseJsonArray<string>(control.evidence),
     evidenceLinks: parseJsonArray<string>(control.evidenceLinks),
     attachments: parseJsonArray<string>(control.attachments),
@@ -61,6 +78,7 @@ function serializeControl(control: NonNullable<Awaited<ReturnType<typeof prisma.
 
 const CONTROL_AUDIT_FIELDS = [
   'controlCode', 'title', 'description', 'framework', 'category', 'status',
+  'implementationStatus', 'evidenceStatus', 'designAssessment', 'operatingEffectiveness',
   'owner', 'evidence', 'evidenceLinks', 'attachments', 'controlDesign',
   'source', 'accessList', 'lastReviewed',
 ] as const;
@@ -142,7 +160,7 @@ app.post('/api/controls', requirePermission('controls:write'), async (req, res) 
         framework: body.framework || '',
         category: body.category || '',
         status: body.status || 'pending',
-        owner: body.owner || '',
+        ...normalizeControlAssessment(body),
         evidence: JSON.stringify(body.evidence || []),
         evidenceLinks: JSON.stringify(body.evidenceLinks || []),
         attachments: JSON.stringify(body.attachments || []),
@@ -186,10 +204,10 @@ app.patch('/api/controls/:id', requirePermission('controls:write'), async (req, 
     for (const key of ['controlCode', 'title', 'description', 'framework', 'category', 'status', 'owner', 'controlDesign', 'source', 'lastReviewed'] as const) {
       if (body[key] !== undefined) data[key] = body[key];
     }
-    if (body.evidence !== undefined) data.evidence = JSON.stringify(body.evidence);
-    if (body.evidenceLinks !== undefined) data.evidenceLinks = JSON.stringify(body.evidenceLinks);
-    if (body.attachments !== undefined) data.attachments = JSON.stringify(body.attachments);
-    if (body.accessList !== undefined) data.accessList = JSON.stringify(body.accessList);
+    Object.assign(data, normalizeControlAssessment({
+      ...existing,
+      ...body,
+    }));
 
     const updated = await prisma.gRCControl.update({ where: { id }, data });
 
@@ -252,6 +270,10 @@ registerAssetRoutes(app, prisma);
 registerInformationSystemRoutes(app, prisma);
 registerAdminImportRoutes(app, prisma);
 registerCopilotRoutes(app, prisma);
+registerCopilotAdminRoutes(app, prisma);
+registerRiskRoutes(app, prisma);
+registerDocumentRoutes(app, prisma);
+registerEvidenceRoutes(app, prisma);
 
 // Production: serve built SPA from Vite `dist/`
 if (process.env.NODE_ENV === 'production') {

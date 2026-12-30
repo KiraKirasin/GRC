@@ -32,10 +32,6 @@ export async function resolveUserEmail(
   });
   if (byName) return byName;
 
-  // If it looks like an email, notify even without a user row
-  if (raw.includes('@')) {
-    return { email: lower, name: raw };
-  }
   return null;
 }
 
@@ -66,14 +62,16 @@ export async function notifyUserCreated(opts: {
   toName: string;
   role: string;
   companies: string[];
+  temporaryPassword: string;
   createdBy?: string;
-}): Promise<void> {
+}): Promise<{ sent: boolean; mode: 'smtp' | 'log' }> {
   const companyList = opts.companies.length ? opts.companies.join(', ') : '—';
-  await sendTemplatedMail(opts.prisma, 'user_created', opts.toEmail, {
+  return sendTemplatedMail(opts.prisma, 'user_created', opts.toEmail, {
     toName: opts.toName,
     toEmail: opts.toEmail,
     role: opts.role,
     companies: companyList,
+    temporaryPassword: opts.temporaryPassword,
     createdBy: opts.createdBy,
     loginUrl: `${appOrigin()}/login`,
   });

@@ -1,7 +1,9 @@
 import { useState, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCompliance } from '../context/ComplianceContext';
-import { COMPANIES, DocumentType, FRAMEWORKS, type CompanyName } from '../types';
+import { useCompanyDirectory } from '../context/CompanyContext';
+import { usePermission } from '../context/AuthContext';
+import { DocumentType, FRAMEWORKS, type CompanyName } from '../types';
 
 const typeColors: Record<string, string> = {
   procedure: 'bg-blue-100 text-blue-700', standard: 'bg-purple-100 text-purple-700',
@@ -17,10 +19,13 @@ function formatSize(bytes: number) {
 
 export default function DocumentsPage() {
   const { t } = useTranslation();
-  const { documents, addDocument, deleteDocument } = useCompliance();
+  const { companyNames } = useCompanyDirectory();
+  const { documents, addDocument, uploadDocumentFiles, deleteDocument } = useCompliance();
+  const canWrite = usePermission('documents:write');
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ company: 'NovaPay LLC' as CompanyName, title: '', type: 'other' as DocumentType, framework: '', status: 'active' as 'active' | 'archived' });
   const [files, setFiles] = useState<{ name: string; size: number; type: string }[]>([]);
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [links, setLinks] = useState<string[]>(['']);
   const [search, setSearch] = useState('');
   const [companyFilter, setCompanyFilter] = useState('');
@@ -38,30 +43,39 @@ export default function DocumentsPage() {
     if (e.target.files) {
       const newFiles = Array.from(e.target.files).map(f => ({ name: f.name, size: f.size, type: f.type }));
       setFiles(prev => [...prev, ...newFiles]);
+      setSelectedFiles(prev => [...prev, ...Array.from(e.target.files || [])]);
     }
     e.target.value = '';
   };
 
-  const removeFile = (index: number) => setFiles(prev => prev.filter((_, i) => i !== index));
+  const removeFile = (index: number) => {
+    setFiles(prev => prev.filter((_, i) => i !== index));
+    setSelectedFiles(prev => prev.filter((_, i) => i !== index));
+  };
 
   const addLink = () => setLinks(prev => [...prev, '']);
   const removeLink = (index: number) => setLinks(prev => prev.filter((_, i) => i !== index));
   const updateLink = (index: number, value: string) => setLinks(prev => prev.map((l, i) => i === index ? value : l));
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const now = new Date().toISOString();
     const validLinks = links.filter(l => l.trim());
-    addDocument({ ...form, files, links: validLinks, uploadedAt: now, updatedAt: now });
+    const created = await addDocument({ ...form, files, links: validLinks, uploadedAt: now, updatedAt: now });
+    if (created && selectedFiles.length > 0) {
+      await uploadDocumentFiles(created.id, selectedFiles);
+    }
     setShowForm(false);
     setForm({ company: 'NovaPay LLC' as CompanyName, title: '', type: 'other' as DocumentType, framework: '', status: 'active' });
     setFiles([]);
     setLinks(['']);
+    setSelectedFiles([]);
   };
 
   const openForm = () => {
     setForm({ company: 'NovaPay LLC' as CompanyName, title: '', type: 'other' as DocumentType, framework: '', status: 'active' });
     setFiles([]);
+    setSelectedFiles([]);
     setLinks(['']);
     setShowForm(true);
   };
@@ -70,7 +84,7 @@ export default function DocumentsPage() {
     <div>
       <div className="flex items-center justify-between mb-6">
         <div><h2 className="text-2xl font-bold text-gray-900">{t('documents.title')}</h2><p className="text-sm text-gray-500 mt-1">{t('documents.description')}</p></div>
-        <button onClick={openForm} className="px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-700 text-sm font-medium">+ {t('documents.addDocument')}</button>
+        {canWrite && <button onClick={openForm} className="px-4 py-2 bg-brand-600 text-white rounded-lg hover:bg-brand-700 text-sm font-medium">+ {t('documents.addDocument')}</button>}
       </div>
       <div className="flex gap-3 mb-4">
         <input type="text" value={search} onChange={e => setSearch(e.target.value)} placeholder={t('common.search')} className="px-3 py-2 border border-gray-300 rounded-lg text-sm flex-1 min-w-[200px]" />
@@ -80,7 +94,7 @@ export default function DocumentsPage() {
           className="px-3 py-2 border border-gray-300 rounded-lg text-sm"
         >
           <option value="">{t('common.all')} — {t('documents.company')}</option>
-          {COMPANIES.map((company) => (
+          {companyNames.map((company) => (
             <option key={company} value={company}>{company}</option>
           ))}
         </select>
@@ -117,7 +131,7 @@ export default function DocumentsPage() {
                   </div>
                   <div className="flex gap-2 shrink-0">
                     <button onClick={() => setExpandedId(isExpanded ? null : d.id)} className="text-brand-600 hover:text-brand-800 text-xs font-medium">{isExpanded ? t('common.close') : t('common.edit')}</button>
-                    <button onClick={() => setDeleteConfirm(d.id)} className="text-red-600 hover:text-red-800 text-xs font-medium">{t('common.delete')}</button>
+                    {canWrite && <button onClick={() => setDeleteConfirm(d.id)} className="text-red-600 hover:text-red-800 text-xs font-medium">{t('common.delete')}</button>}
                   </div>
                 </div>
                 {isExpanded && (
@@ -160,7 +174,7 @@ export default function DocumentsPage() {
           })}
         </div>
       )}
-      {deleteConfirm && (
+      {canWrite && deleteConfirm && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
           <div className="bg-white rounded-xl p-6 shadow-xl max-w-sm w-full mx-4">
             <p className="text-gray-900 font-medium mb-4">{t('documents.deleteConfirm')}</p>
@@ -168,7 +182,7 @@ export default function DocumentsPage() {
           </div>
         </div>
       )}
-      {showForm && (
+      {canWrite && showForm && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 overflow-y-auto">
           <div className="bg-white rounded-xl p-6 shadow-xl max-w-lg w-full mx-4 my-8">
             <div className="flex items-center justify-between mb-4"><h3 className="text-lg font-semibold text-gray-900">{t('documents.addDocument')}</h3><button onClick={() => setShowForm(false)} className="text-gray-400 hover:text-gray-600 text-xl leading-none">&times;</button></div>
@@ -177,7 +191,7 @@ export default function DocumentsPage() {
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">{t('documents.company')}</label>
                   <select value={form.company} onChange={e => setForm({ ...form, company: e.target.value as CompanyName })} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm">
-                    {COMPANIES.map((company) => <option key={company} value={company}>{company}</option>)}
+                    {companyNames.map((company) => <option key={company} value={company}>{company}</option>)}
                   </select>
                 </div>
                 <div><label className="block text-sm font-medium text-gray-700 mb-1">{t('documents.title_')}</label><input type="text" value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm" required /></div>

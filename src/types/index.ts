@@ -35,6 +35,8 @@ export interface RiskMitigationAction {
   title: string;
   description: string;
   owner: string;
+  owners?: string[];
+  department?: string;
   dueDate: string;
   status: TaskStatus;
   taskId?: string;
@@ -61,10 +63,13 @@ export const EMPTY_RISK_ACCEPTANCE: RiskAcceptance = {
   exception: '',
 };
 
+export type RiskRegisterType = 'general' | 'compliance';
+
 export interface RiskItem {
   id: string;
   /** Display ID e.g. RISK-2026-0001 */
   riskCode: string;
+  registerType: RiskRegisterType;
   title: string;
   assets: string;
   category: string;
@@ -94,6 +99,27 @@ export interface RiskItem {
   frameworkMappings: RiskFrameworkMapping[];
   acceptance: RiskAcceptance;
   notes: string;
+  // Compliance-risk incident card fields
+  discoveryDate: string;
+  occurrenceDate: string;
+  complianceSubcategory: string;
+  process: string;
+  managementMethod: string;
+  managementReason: string;
+  operationalRiskRegistered: boolean;
+  nbuFlag: boolean;
+  resolutionDate: string;
+  lossType: 'potential' | 'real' | '';
+  controlLevel: number;
+  reassessmentReason: string;
+  reassessmentDate: string;
+  reassessmentLikelihood: number;
+  reassessmentImpact: number;
+  reassessmentControlLevel: number;
+  reassessments?: Array<{ id: string; reassessmentDate: string; likelihood: number; impact: number; controlLevel: number; reason: string }>;
+  confidential: boolean;
+  monitoring: string;
+  attachments: RiskAttachmentMeta[];
   /** Legacy criteria-matrix link (optional) */
   criterionId?: number;
   /** @deprecated use riskOwner */
@@ -104,7 +130,7 @@ export interface RiskItem {
   updatedAt: string;
 }
 
-export type RiskStatus = 'identified' | 'assessing' | 'mitigating' | 'accepted' | 'monitoring';
+export type RiskStatus = 'identified' | 'assessing' | 'mitigating' | 'accepted' | 'monitoring' | 'open' | 'closed';
 
 export type RiskDescriptionTemplate = 'short' | 'formal';
 
@@ -194,6 +220,7 @@ export function normalizeRiskItem(raw: Partial<RiskItem> & { id?: string }): Ris
   return {
     id: raw.id || genRiskEntityId(),
     riskCode: raw.riskCode || '',
+    registerType: raw.registerType === 'compliance' ? 'compliance' : 'general',
     title: raw.title || '',
     assets,
     category: raw.category || '',
@@ -220,6 +247,44 @@ export function normalizeRiskItem(raw: Partial<RiskItem> & { id?: string }): Ris
     frameworkMappings: Array.isArray(raw.frameworkMappings) ? raw.frameworkMappings : [],
     acceptance,
     notes: raw.notes || raw.treatmentPlan || '',
+    // Compliance-risk incident card fields
+    discoveryDate: raw.discoveryDate || '',
+    occurrenceDate: raw.occurrenceDate || '',
+    complianceSubcategory: raw.complianceSubcategory || '',
+    process: raw.process || '',
+    managementMethod: raw.managementMethod || '',
+    managementReason: raw.managementReason || '',
+    operationalRiskRegistered: Boolean(raw.operationalRiskRegistered),
+    nbuFlag: Boolean(raw.nbuFlag),
+    resolutionDate: raw.resolutionDate || '',
+    lossType: raw.lossType === 'potential' || raw.lossType === 'real' ? raw.lossType : '',
+    controlLevel: Number(raw.controlLevel) >= 1 && Number(raw.controlLevel) <= 4 ? Number(raw.controlLevel) : 1,
+    reassessmentReason: raw.reassessmentReason || '',
+    reassessmentDate: raw.reassessmentDate || '',
+    reassessmentLikelihood: Number(raw.reassessmentLikelihood) >= 1 && Number(raw.reassessmentLikelihood) <= 4 ? Number(raw.reassessmentLikelihood) : 1,
+    reassessmentImpact: Number(raw.reassessmentImpact) >= 1 && Number(raw.reassessmentImpact) <= 4 ? Number(raw.reassessmentImpact) : 1,
+    reassessmentControlLevel: Number(raw.reassessmentControlLevel) >= 1 && Number(raw.reassessmentControlLevel) <= 4 ? Number(raw.reassessmentControlLevel) : 1,
+    reassessments: Array.isArray(raw.reassessments) ? raw.reassessments : [],
+    confidential: Boolean(raw.confidential),
+    monitoring: raw.monitoring || '',
+    attachments: Array.isArray(raw.attachments)
+      ? raw.attachments.map((item: unknown, index: number) => {
+          if (typeof item === 'string') return { id: `legacy-${index}`, name: item, storedName: '', size: 0, mimeType: '', uploadedAt: '' };
+          if (item && typeof item === 'object') {
+            const attachment = item as Record<string, unknown>;
+            return {
+              id: String(attachment.id || `attachment-${index}`),
+              evidenceId: attachment.evidenceId ? String(attachment.evidenceId) : undefined,
+              name: String(attachment.name || attachment.filename || 'Вкладення'),
+              storedName: String(attachment.storedName || ''),
+              size: Number(attachment.size || 0),
+              mimeType: String(attachment.mimeType || attachment.type || ''),
+              uploadedAt: String(attachment.uploadedAt || ''),
+            };
+          }
+          return { id: `attachment-${index}`, name: 'Вкладення', storedName: '', size: 0, mimeType: '', uploadedAt: '' };
+        })
+      : [],
     criterionId: raw.criterionId,
     createdAt,
     updatedAt: raw.updatedAt || createdAt,
@@ -251,6 +316,15 @@ export interface GRCTask {
 
 // --- Controls ---
 
+export type {
+  ImplementationStatus, EvidenceStatus, DesignAssessment,
+  OperatingEffectiveness, OverallControlStatus,
+} from '../lib/controlStatus';
+import type {
+  ImplementationStatus, EvidenceStatus, DesignAssessment,
+  OperatingEffectiveness, OverallControlStatus,
+} from '../lib/controlStatus';
+
 export interface ControlAccess {
   email: string;
   role: 'owner' | 'manager' | 'implementer' | 'reviewer' | 'viewer' | 'approver';
@@ -266,6 +340,11 @@ export interface GRCControl {
   framework: string;
   category: string;
   status: ControlStatus;
+  implementationStatus?: ImplementationStatus;
+  evidenceStatus?: EvidenceStatus;
+  designAssessment?: DesignAssessment;
+  operatingEffectiveness?: OperatingEffectiveness;
+  overallStatus?: OverallControlStatus;
   owner: string;
   evidence: string[];
   evidenceLinks: string[];
@@ -428,7 +507,7 @@ export interface Integration {
   version?: string;
 }
 
-// --- CISO Copilot ---
+// --- GRC Copilot ---
 
 export interface ChatMessage {
   id: string;
@@ -532,6 +611,13 @@ export const IS_SYSTEM_TYPES = {
 
 export type IsSystemType = keyof typeof IS_SYSTEM_TYPES;
 
+export const IS_APPLICATION_TYPES = [
+  'self_developed',
+  'third_party_service',
+  'desktop_solution',
+] as const;
+export type IsApplicationType = (typeof IS_APPLICATION_TYPES)[number];
+
 export const IS_PLACEMENTS = ['cloud', 'datacenter', 'on_prem', 'hybrid'] as const;
 export type IsPlacement = (typeof IS_PLACEMENTS)[number];
 
@@ -540,11 +626,16 @@ export interface InformationSystem {
   id: string;
   systemCode: string;
   systemType: IsSystemType | string;
+  applicationType: IsApplicationType | string;
   placement: IsPlacement | string;
   company: string;
   name: string;
   purpose: string;
   supportOwner: string;
+  supportOwner2: string;
+  businessOwnerSystem: string;
+  primaryUserType: 'internal' | 'external' | string;
+  groupCompany: string;
   appServers: string;
   osContainer: string;
   dbServers: string;
@@ -593,7 +684,18 @@ export interface ProjectFinding {
   controlRef?: string;
 }
 
-export type CompanyName = 'NovaPay LLC' | 'Novapay Solutions' | 'Novapay Moldova' | 'NovaPay EU UAB';
+export type CompanyName = string;
+
+export interface Company {
+  id: string;
+  legalName: CompanyName;
+  country: string;
+  city: string;
+  address: string;
+  management: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export const COMPANIES: CompanyName[] = [
   'NovaPay LLC',
@@ -634,11 +736,24 @@ export interface ControlAttachment {
   storedName: string;
   size: number;
   mimeType: string;
-  uploadedAt: string;
+}
+
+export interface ControlMitigationTask {
+  taskId?: string;
+  title: string;
+  description: string;
+  category: string;
+  assignee: string;
+  dueDate: string;
+  priority: TaskPriority;
+  status: TaskStatus;
 }
 
 export interface ControlMitigation {
   enabled: boolean;
+  tasks: ControlMitigationTask[];
+  taskIds?: string[];
+  /** Legacy single-task fields retained for existing saved controls. */
   title: string;
   description: string;
   category: string;
@@ -651,6 +766,7 @@ export interface ControlMitigation {
 
 export const EMPTY_MITIGATION: ControlMitigation = {
   enabled: false,
+  tasks: [],
   title: '',
   description: '',
   category: '',
@@ -671,10 +787,17 @@ export interface ProjectControl {
   framework: string;
   category: string;
   status: ControlStatus;
+  implementationStatus?: ImplementationStatus;
+  evidenceStatus?: EvidenceStatus;
+  designAssessment?: DesignAssessment;
+  operatingEffectiveness?: OperatingEffectiveness;
+  overallStatus?: OverallControlStatus;
   owner: string;
   evidence: string[];
   evidenceLinks: string[];
   attachments: ControlAttachment[];
+  /** Comment per evidence item, keyed "file:<name>" | "link:<url>" | "attachment:<id>" */
+  evidenceNotes: Record<string, string>;
   controlDesign: string;
   source: string;
   accessList: ControlAccess[];
@@ -724,11 +847,13 @@ export const RISK_LEVELS = [
   { min: 1, max: 3, label: 'low', color: 'bg-green-100 text-green-800', key: 'low' },
   { min: 4, max: 6, label: 'medium', color: 'bg-yellow-100 text-yellow-800', key: 'medium' },
   { min: 7, max: 12, label: 'high', color: 'bg-orange-100 text-orange-800', key: 'high' },
-  { min: 13, max: 25, label: 'critical', color: 'bg-red-100 text-red-800', key: 'critical' },
+  { min: 13, max: 16, label: 'critical', color: 'bg-red-100 text-red-800', key: 'critical' },
 ];
 
 export function calculateRiskLevel(likelihood: number, impact: number): number {
-  return likelihood * impact;
+  const safeLikelihood = Math.min(4, Math.max(1, Math.trunc(Number(likelihood) || 1)));
+  const safeImpact = Math.min(4, Math.max(1, Math.trunc(Number(impact) || 1)));
+  return safeLikelihood * safeImpact;
 }
 
 export function getRiskLevelLabel(score: number): string {
@@ -745,6 +870,18 @@ export function getRiskLevelColor(score: number): string {
   return 'bg-gray-100 text-gray-800';
 }
 
+// Residual risk matrix: reduce the inherent level for each control level above 1.
+// Level 1 leaves the inherent level unchanged; levels 2–4 represent progressively stronger controls.
+export function calculateResidualRiskScore(inherentScore: number, controlLevel: number): number {
+  const safeInherentScore = Math.min(16, Math.max(1, Math.trunc(Number(inherentScore) || 1)));
+  const safeControlLevel = Math.min(4, Math.max(1, Math.trunc(Number(controlLevel) || 1)));
+  const inherentLevel = RISK_LEVELS.findIndex(l => safeInherentScore >= l.min && safeInherentScore <= l.max);
+  const residualLevel = Math.max(0, inherentLevel - (safeControlLevel - 1));
+
+  const residualLevelIndex = Math.min(RISK_LEVELS.length - 1, residualLevel);
+  return RISK_LEVELS[residualLevelIndex].min;
+}
+
 export const FRAMEWORKS = [
   { name: 'Enterprise Control Library', shortName: 'ECL', color: 'bg-indigo-500' },
   { name: 'NBU Resolution №95', shortName: 'НБУ №95', color: 'bg-brand-500' },
@@ -754,17 +891,14 @@ export const FRAMEWORKS = [
   { name: 'ISO 27001', shortName: 'ISO 27001', color: 'bg-emerald-500' },
   { name: 'SOC 2', shortName: 'SOC 2', color: 'bg-purple-500' },
   { name: 'HIPAA', shortName: 'HIPAA', color: 'bg-red-500' },
-  { name: 'GDPR', shortName: 'GDPR', color: 'bg-orange-500' },
   { name: 'NIST CSF', shortName: 'NIST CSF', color: 'bg-teal-500' },
 ];
 
-/** Resolve short label for a framework name from known catalogs. */
 export function frameworkShortName(name: string): string {
   const known = CONTROL_FRAMEWORKS.find(f => f.name === name) || FRAMEWORKS.find(f => f.name === name);
   return known?.shortName || name;
 }
 
-/** Unique frameworks present in controls, preferred order first. */
 export function frameworksFromControls(controls: { framework: string }[]): { name: string; shortName: string }[] {
   const present = new Set(controls.map(c => c.framework).filter(Boolean));
   const preferred = [...CONTROL_FRAMEWORKS, ...FRAMEWORKS]
@@ -778,87 +912,67 @@ export function frameworksFromControls(controls: { framework: string }[]): { nam
   return [...preferred, ...rest];
 }
 
-/** PCI DSS 4.0 domain order as requirements appear in the standard (Req 1 → 12). */
-export const PCI_DSS_DOMAIN_ORDER = [
-  'Network Security',           // Req 1
-  'Configuration Management',   // Req 2
-  'Data Protection',            // Req 3
-  'Cryptography',               // Req 3–4
-  'Endpoint Protection',        // Req 5
-  'Secure SDLC',                // Req 6
-  'Vulnerability Management',   // Req 6.3
-  'Application Security',       // Req 6.4
-  'Change Management',          // Req 6.5
-  'Access Control',             // Req 7
-  'Authentication',             // Req 8
-  'Physical Security',          // Req 9
-  'Logging & Monitoring',       // Req 10
-  'Security Testing',           // Req 11
-  'Governance & Policies',      // Req 12
-  'Risk Management',            // Req 12
-  'Compliance',                 // Req 12
-  'Awareness',                  // Req 12
-  'HR Security',                // Req 12
-  'Third-Party Risk',           // Req 12
-  'Incident Response',          // Req 12
-] as const;
+export const COMPLIANCE_RISK_CATEGORIES = ['Регуляторний КР', 'Поведінка (етика)', 'Репутаційний КР'] as const;
 
-/** ISO 27001 thematic domain order (bilingual EN / UK as stored in category). */
-export const ISO27001_DOMAIN_ORDER = [
-  'Information security policies / Політики інформаційної безпеки',
-  'Organization of information security / Організація інформаційної безпеки',
-  'Human resource security / Безпека людських ресурсів',
-  'Asset management / Управління активами',
-  'Access control / Контроль доступу',
-  'Cryptography / Кріптографія',
-  'Physical security and environmental security / Фізична безпека та безпека довкілля',
-  'Operations security / Операційна безпека',
-  'Communications security / Безпека комунікацій',
-  'System acquisition, development and maintenance / Придбання, розробка та обслуговування систем',
-  'Supplier relationships / Відносини з постачальниками',
-  'Information security incident management / Управління інцидентами інформаційної безпеки',
-  'Information security aspects of business continuity management / Аспекти управління безперервністю бізнесу',
-  'Compliance / Відповідність вимогам (комплаєнс)',
-] as const;
+export const COMPLIANCE_RISK_SUBCATEGORIES: Record<string, readonly string[]> = {
+  'Регуляторний КР': ['Порушення фінансового моніторинга', 'Порушення валютного нагляду', 'Порушення платіжного законодавства', 'Інше регуляторне порушення'],
+  'Поведінка (етика)': ['Конфлікт інтересів', 'Корупційний ризик', 'Порушення внутрішньої етики', 'Інше'],
+  'Репутаційний КР': ['Скарги клієнтів', 'Негативне висвітлення', 'Порушення клієнтських зобов’язань', 'Інше'],
+};
 
-export function compareControlCodes(a = '', b = ''): number {
-  const parse = (s: string) =>
-    s
-      .replace(/^PCI-/i, '')
-      .split(/[.\-]/)
-      .map(part => {
-        const n = Number(part);
-        return Number.isFinite(n) ? n : part.toLowerCase();
-      });
-  const pa = parse(a);
-  const pb = parse(b);
-  const len = Math.max(pa.length, pb.length);
-  for (let i = 0; i < len; i++) {
-    const x = pa[i] ?? 0;
-    const y = pb[i] ?? 0;
-    if (typeof x === 'number' && typeof y === 'number') {
-      if (x !== y) return x - y;
-    } else {
-      const cmp = String(x).localeCompare(String(y), undefined, { numeric: true });
-      if (cmp !== 0) return cmp;
-    }
+export const COMPLIANCE_RISK_PROCESSES = ['-', 'Фінансовий моніторинг', 'Грошові перекази', 'Валютний нагляд', 'Еквайринг', 'Інший процес'] as const;
+
+export const COMPLIANCE_MANAGEMENT_METHODS = ['Пом’якшення або зниження', 'Прийняття', 'Передання', 'Уникнення'] as const;
+
+export function nextComplianceRiskCode(existing: { riskCode?: string }[], registrationDate = new Date().toISOString().slice(0, 10)): string {
+  const [year, month, day] = registrationDate.split('-');
+  const prefix = `КР-${day}-${month}/${year}-`;
+  let max = 0;
+  for (const risk of existing) {
+    const code = risk.riskCode || '';
+    if (!code.startsWith(prefix)) continue;
+    const n = Number(code.slice(prefix.length));
+    if (Number.isFinite(n) && n > max) max = n;
   }
-  return 0;
+  return `${prefix}${max + 1}`;
 }
 
-export function compareDomainsByStandard(a: string, b: string): number {
-  if (a === '__uncategorized__') return 1;
-  if (b === '__uncategorized__') return -1;
-  const ia = PCI_DSS_DOMAIN_ORDER.indexOf(a as (typeof PCI_DSS_DOMAIN_ORDER)[number]);
-  const ib = PCI_DSS_DOMAIN_ORDER.indexOf(b as (typeof PCI_DSS_DOMAIN_ORDER)[number]);
-  if (ia !== -1 || ib !== -1) {
-    return (ia === -1 ? 1000 : ia) - (ib === -1 ? 1000 : ib);
-  }
-  const iIsoA = ISO27001_DOMAIN_ORDER.indexOf(a as (typeof ISO27001_DOMAIN_ORDER)[number]);
-  const iIsoB = ISO27001_DOMAIN_ORDER.indexOf(b as (typeof ISO27001_DOMAIN_ORDER)[number]);
-  if (iIsoA !== -1 || iIsoB !== -1) {
-    return (iIsoA === -1 ? 1000 : iIsoA) - (iIsoB === -1 ? 1000 : iIsoB);
-  }
-  return a.localeCompare(b);
+export interface RiskAttachmentMeta {
+  id: string;
+  evidenceId?: string;
+  name: string;
+  storedName: string;
+  size: number;
+  mimeType: string;
+  uploadedAt: string;
+}
+
+export interface EvidenceSuggestion {
+  id: string;
+  source: 'document' | 'project' | 'control' | 'system' | 'asset' | 'task' | 'risk';
+  title: string;
+  value: string;
+  url?: string;
+  framework?: string;
+  controlCode?: string;
+  riskCode?: string;
+  score: number;
+  reasons: string[];
+  evidenceDate?: string;
+  expiresAt?: string;
+}
+
+export function compareControlCodes(a: string = '', b: string = ''): number {
+  const left = String(a || '').trim();
+  const right = String(b || '').trim();
+  return left.localeCompare(right, undefined, { numeric: true, sensitivity: 'base' });
+}
+
+export function compareDomainsByStandard(a: string = '', b: string = ''): number {
+  const left = String(a || '').trim();
+  const right = String(b || '').trim();
+  if (!left) return right ? 1 : 0;
+  if (!right) return -1;
+  return left.localeCompare(right, undefined, { numeric: true, sensitivity: 'base' });
 }
 

@@ -27,7 +27,7 @@ export async function apiFetch(path: string, options: RequestInit = {}): Promise
   const base = import.meta.env.VITE_API_URL || '';
   const res = await fetch(`${base}${path}`, { ...options, headers });
 
-  if (res.status === 401 && !path.startsWith('/api/auth/login')) {
+  if (res.status === 401 && !path.startsWith('/api/auth/login') && path !== '/api/auth/change-password') {
     clearToken();
     if (!window.location.pathname.startsWith('/login')) {
       window.location.href = '/login';

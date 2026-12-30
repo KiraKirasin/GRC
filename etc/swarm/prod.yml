@@ -8,6 +8,15 @@ x-common-variables: &common-variables
   PORT: 3001
   DATABASE_URL: file:/data/grc.db
   UPLOAD_DIR: /data/uploads/projects
+  APP_ORIGIN: https://grc.forpost.space
+  COPILOT_DEFAULT_PROVIDER: ${COPILOT_DEFAULT_PROVIDER:-litellm}
+  LITELLM_BASE_URL: ${LITELLM_BASE_URL:-https://litellm.ai.novapay.com}
+  LITELLM_API_KEY: ${LITELLM_API_KEY:-}
+  LITELLM_FLASH_MODEL: ${LITELLM_FLASH_MODEL:-ciso-gemini-3.1-flash-lite}
+  LITELLM_HYDROGEN_MODEL: ${LITELLM_HYDROGEN_MODEL:-ciso-gemini-4-hydrogen}
+  LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+  LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+  LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-https://langfuse.ai.novapay.com}
 
 
 services:
@@ -31,6 +40,18 @@ services:
       start_period: 10s
     environment:
       <<: *common-variables
+      LDAP_URL: ${LDAP_URL:-}
+      LDAP_STARTTLS: ${LDAP_STARTTLS:-false}
+      LDAP_BASE_DN: ${LDAP_BASE_DN:-}
+      LDAP_BIND_DN: ${LDAP_BIND_DN:-}
+      LDAP_BIND_PASSWORD: ${LDAP_BIND_PASSWORD:-}
+      LDAP_USER_FILTER: ${LDAP_USER_FILTER:-(&(objectClass=person)(mail=*))}
+      LDAP_EMAIL_ATTRIBUTE: ${LDAP_EMAIL_ATTRIBUTE:-mail}
+      LDAP_NAME_ATTRIBUTE: ${LDAP_NAME_ATTRIBUTE:-displayName}
+      SMTP_HOST: relay-mail.forpost.local
+      SMTP_PORT: "25"
+      SMTP_SECURE: "false"
+      SMTP_FROM: "NovaPay GRC <noreply@novapay.ua>"
     labels:
       space.forpost.cloud.logging.group: grc
       space.forpost.cloud.logging.format: json

@@ -33,11 +33,12 @@ Build api:
 Deploy:
   <<: *deploy
   stage: Deploy
+  needs: ["Build api"]
   tags: [ ps-stage ]
   variables:
     ENV: production
     COMPOSE_FILE: etc/swarm/prod.yml
     STACK: grc
-  only: [ main ]
-  when: manual
+  only:
+    - branches
 

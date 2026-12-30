@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePermission } from '../context/AuthContext';
+import { useCompanyDirectory } from '../context/CompanyContext';
 import { apiFetch } from '../lib/api';
-import { COMPANIES, type CompanyName } from '../types';
+import type { CompanyName } from '../types';
 
 type ImportResult = {
   created: number;
@@ -13,6 +14,7 @@ type ImportResult = {
 
 export default function AdminImportPage() {
   const { t } = useTranslation();
+  const { companyNames } = useCompanyDirectory();
   const canAccess = usePermission('users:manage');
   const canImportControls = usePermission('controls:write') || canAccess;
   const canImportSystems = usePermission('systems-registry:write') || canAccess;
@@ -21,13 +23,17 @@ export default function AdminImportPage() {
   const systemsFileRef = useRef<HTMLInputElement>(null);
 
   const [controlsFramework, setControlsFramework] = useState('');
-  const [systemsCompany, setSystemsCompany] = useState<CompanyName>(COMPANIES[0]);
+  const [systemsCompany, setSystemsCompany] = useState<CompanyName>('NovaPay LLC');
   const [controlsBusy, setControlsBusy] = useState(false);
   const [systemsBusy, setSystemsBusy] = useState(false);
   const [controlsResult, setControlsResult] = useState<ImportResult | null>(null);
   const [systemsResult, setSystemsResult] = useState<ImportResult | null>(null);
   const [controlsError, setControlsError] = useState('');
   const [systemsError, setSystemsError] = useState('');
+
+  useEffect(() => {
+    if (companyNames.length && !companyNames.includes(systemsCompany)) setSystemsCompany(companyNames[0]);
+  }, [companyNames, systemsCompany]);
 
   if (!canAccess && !canImportControls && !canImportSystems) {
     return (
@@ -194,7 +200,7 @@ export default function AdminImportPage() {
                 onChange={(e) => setSystemsCompany(e.target.value as CompanyName)}
                 className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
               >
-                {COMPANIES.map((c) => (
+                {companyNames.map((c) => (
                   <option key={c} value={c}>{c}</option>
                 ))}
               </select>

@@ -7,7 +7,8 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { COMPANIES, type Project, type ProjectFinding, type ProjectReview, type ProjectTask } from '../types';
+import { useCompanyDirectory } from './CompanyContext';
+import type { Project, ProjectFinding, ProjectReview, ProjectTask } from '../types';
 import { apiFetch } from '../lib/api';
 
 const EMPTY_SCOPE: Project['scope'] = {
@@ -105,6 +106,7 @@ function buildPatchBody(d: Partial<Project>): Record<string, unknown> {
 }
 
 export function ProjectProvider({ children }: { children: ReactNode }) {
+  const { companyNames } = useCompanyDirectory();
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -138,10 +140,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     void refreshProjects();
   }, [refreshProjects]);
 
-  const companies = useMemo(() => {
-    const fromApi = [...new Set(projects.map(p => p.company))];
-    return (fromApi.length ? fromApi : COMPANIES) as Project['company'][];
-  }, [projects]);
+  const companies = useMemo(() => companyNames as Project['company'][], [companyNames]);
 
   const patchProject = useCallback(
     async (id: string, d: Partial<Project>) => {

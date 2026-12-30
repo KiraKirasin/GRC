@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { apiFetch } from '../lib/api';
+import AssigneeInput from './AssigneeInput';
 import type { ProjectAsset } from '../types';
 
 const EMPTY_FORM = {
@@ -433,12 +434,16 @@ export default function ProjectAssetsPanel({ projectId, canWrite, canLinkFromReg
                   <label className="block text-xs font-medium text-gray-600 mb-1">
                     {t(`projects.assetFields.${labelKey}`)}
                   </label>
-                  <input
-                    value={form[key]}
-                    onChange={(e) => setForm({ ...form, [key]: e.target.value })}
-                    required={key === 'name'}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
-                  />
+                  {key === 'supportOwner' ? (
+                    <AssigneeInput value={form.supportOwner} onChange={supportOwner => setForm({ ...form, supportOwner })} />
+                  ) : (
+                    <input
+                      value={form[key]}
+                      onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+                      required={key === 'name'}
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
+                    />
+                  )}
                 </div>
               ))}
               <div>

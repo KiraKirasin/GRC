@@ -21,8 +21,13 @@ import {
 
 const STRING_FIELDS = [
   'name',
+  'applicationType',
   'purpose',
   'supportOwner',
+  'supportOwner2',
+  'businessOwnerSystem',
+  'primaryUserType',
+  'groupCompany',
   'appServers',
   'osContainer',
   'dbServers',
@@ -41,11 +46,16 @@ function serialize(row: {
   id: string;
   systemCode: string;
   systemType: string;
+  applicationType: string;
   placement: string;
   company: string;
   name: string;
   purpose: string;
   supportOwner: string;
+  supportOwner2: string;
+  businessOwnerSystem: string;
+  primaryUserType: string;
+  groupCompany: string;
   appServers: string;
   osContainer: string;
   dbServers: string;
@@ -65,11 +75,16 @@ function serialize(row: {
     id: row.id,
     systemCode: row.systemCode,
     systemType: row.systemType || 'app',
+    applicationType: row.applicationType || '',
     placement: row.placement || '',
     company: row.company,
     name: row.name,
     purpose: row.purpose,
     supportOwner: row.supportOwner,
+    supportOwner2: row.supportOwner2,
+    businessOwnerSystem: row.businessOwnerSystem,
+    primaryUserType: row.primaryUserType,
+    groupCompany: row.groupCompany,
     appServers: row.appServers,
     osContainer: row.osContainer,
     dbServers: row.dbServers,
@@ -94,8 +109,17 @@ function pickBody(body: Record<string, unknown>) {
   }
   if (body.company !== undefined) data.company = String(body.company ?? '').trim();
   if (body.systemType !== undefined) data.systemType = normalizeSystemType(String(body.systemType));
+  if (
+    data.applicationType &&
+    !['self_developed', 'third_party_service', 'desktop_solution'].includes(data.applicationType)
+  ) {
+    data.applicationType = '';
+  }
   if (body.placement !== undefined) data.placement = normalizePlacement(String(body.placement));
   if (body.systemCode !== undefined) data.systemCode = String(body.systemCode ?? '').trim().toLowerCase();
+  if (data.primaryUserType && !['internal', 'external'].includes(data.primaryUserType)) {
+    data.primaryUserType = '';
+  }
   if (data.criticality && !['low', 'medium', 'high', 'critical'].includes(data.criticality)) {
     data.criticality = 'medium';
   }
@@ -175,11 +199,16 @@ export function registerInformationSystemRoutes(app: Express, prisma: PrismaClie
         data: {
           systemCode,
           systemType,
+          applicationType: data.applicationType || '',
           placement: data.placement || '',
           company,
           name,
           purpose: data.purpose || '',
           supportOwner: data.supportOwner || '',
+          supportOwner2: data.supportOwner2 || '',
+          businessOwnerSystem: data.businessOwnerSystem || '',
+          primaryUserType: data.primaryUserType || '',
+          groupCompany: data.groupCompany || '',
           appServers: data.appServers || '',
           osContainer: data.osContainer || '',
           dbServers: data.dbServers || '',
@@ -256,6 +285,18 @@ export function registerInformationSystemRoutes(app: Express, prisma: PrismaClie
             prisma,
             toEmail: owner.email,
             toName: owner.name,
+            systemName: updated.name,
+            systemId: updated.id,
+          }).catch((err) => console.error('[email] system update assignment failed', err));
+        }
+      }
+      if (data.supportOwner2 !== undefined && data.supportOwner2 !== existing.supportOwner2 && updated.supportOwner2) {
+        const owner2 = await resolveUserEmail(prisma, updated.supportOwner2);
+        if (owner2) {
+          void notifySystemUpdateAssigned({
+            prisma,
+            toEmail: owner2.email,
+            toName: owner2.name,
             systemName: updated.name,
             systemId: updated.id,
           }).catch((err) => console.error('[email] system update assignment failed', err));

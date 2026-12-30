@@ -23,6 +23,7 @@ import { bumpTokenVersion, revokeTokenJti } from './tokens.js';
 import { loginLimiter } from '../rateLimit.js';
 import { notifyUserCreated } from '../email/notifications.js';
 import { sendMail, appOrigin, isEmailEnabled } from '../email/mailer.js';
+import { isLdapConfigured, readLdapUsers, testLdapConnection } from '../ldap.js';
 
 const RESET_TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour
 const MIN_PASSWORD_LENGTH = 8;
@@ -44,6 +45,7 @@ function serializeUser(user: {
   role: string;
   companies?: string;
   active: boolean;
+  mustChangePassword: boolean;
   createdAt: Date;
   updatedAt: Date;
 }) {
@@ -56,12 +58,71 @@ function serializeUser(user: {
     role,
     companies,
     active: user.active,
+    mustChangePassword: user.mustChangePassword,
     createdAt: user.createdAt.toISOString(),
     updatedAt: user.updatedAt.toISOString(),
   };
 }
 
 export function registerAuthRoutes(app: Express, prisma: PrismaClient) {
+  app.get('/api/integrations/ldap/status', requirePermission('users:manage'), (_req, res) => {
+    res.json({ configured: isLdapConfigured() });
+  });
+
+  app.post('/api/integrations/ldap/test', requirePermission('users:manage'), async (_req, res) => {
+    try {
+      await testLdapConnection();
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('[ldap] Connection test failed:', error);
+      res.status(502).json({ error: 'LDAP connection failed. Check server configuration and API logs.' });
+    }
+  });
+
+  app.post('/api/integrations/ldap/sync', requirePermission('users:manage'), async (req, res) => {
+    try {
+      const directoryUsers = await readLdapUsers();
+      let created = 0;
+      let updated = 0;
+
+      for (const directoryUser of directoryUsers) {
+        const existing = await prisma.user.findUnique({ where: { email: directoryUser.email } });
+        if (existing) {
+          if (existing.name !== directoryUser.name) {
+            await prisma.user.update({ where: { id: existing.id }, data: { name: directoryUser.name } });
+            updated += 1;
+          }
+          continue;
+        }
+        await prisma.user.create({
+          data: {
+            email: directoryUser.email,
+            name: directoryUser.name,
+            passwordHash: await bcrypt.hash(crypto.randomBytes(48).toString('hex'), 10),
+            role: 'auditor',
+            companies: '{}',
+            active: false,
+          },
+        });
+        created += 1;
+      }
+
+      await auditFromRequest(prisma, req, {
+        category: 'security',
+        action: 'ldap_user_sync',
+        severity: 'warning',
+        entityType: 'user',
+        entityLabel: 'LDAP directory',
+        summary: `LDAP sync completed: ${created} users staged, ${updated} existing users updated`,
+        metadata: { created, updated, directoryEntries: directoryUsers.length },
+      });
+      res.json({ created, updated, total: directoryUsers.length });
+    } catch (error) {
+      console.error('[ldap] User sync failed:', error);
+      res.status(502).json({ error: 'LDAP user synchronization failed. Check server configuration and API logs.' });
+    }
+  });
+
   app.post('/api/auth/login', loginLimiter, async (req, res) => {
     const meta = clientMeta(req);
     try {
@@ -277,9 +338,19 @@ export function registerAuthRoutes(app: Express, prisma: PrismaClient) {
       const passwordHash = await bcrypt.hash(newPassword, 10);
       await prisma.user.update({
         where: { id: user.id },
-        data: { passwordHash },
+        data: { passwordHash, mustChangePassword: false },
       });
       await bumpTokenVersion(prisma, user.id);
+      const refreshedUser = await prisma.user.findUnique({ where: { id: user.id } });
+      if (!refreshedUser) return res.status(500).json({ error: 'Failed to load user after password change' });
+      const { token, expiresAt } = signToken({
+        sub: refreshedUser.id,
+        email: refreshedUser.email,
+        name: refreshedUser.name,
+        role: req.user.role,
+        companies: req.user.companies,
+        tv: refreshedUser.tokenVersion,
+      });
 
       await auditFromRequest(prisma, req, {
         category: 'security',
@@ -291,7 +362,13 @@ export function registerAuthRoutes(app: Express, prisma: PrismaClient) {
         summary: `Password changed for ${user.email} (all sessions revoked)`,
       });
 
-      res.json({ ok: true, sessionsRevoked: true });
+      res.json({
+        ok: true,
+        sessionsRevoked: true,
+        token,
+        expiresAt: expiresAt.toISOString(),
+        user: serializeUser(refreshedUser),
+      });
     } catch (error) {
       console.error(error);
       res.status(500).json({ error: 'Failed to change password' });
@@ -431,7 +508,7 @@ export function registerAuthRoutes(app: Express, prisma: PrismaClient) {
       await prisma.$transaction([
         prisma.user.update({
           where: { id: record.userId },
-          data: { passwordHash, tokenVersion: { increment: 1 } },
+          data: { passwordHash, mustChangePassword: false, tokenVersion: { increment: 1 } },
         }),
         prisma.passwordResetToken.update({
           where: { id: record.id },
@@ -477,17 +554,35 @@ export function registerAuthRoutes(app: Express, prisma: PrismaClient) {
     }
   });
 
+  app.get('/api/assignees', requirePermission('app:read'), async (req, res) => {
+    try {
+      const requesterCompanies = Object.keys(req.user?.companies || {});
+      const requesterIsAdmin = req.user?.role === 'admin' ||
+        Object.values(req.user?.companies || {}).includes('admin');
+      const users = await prisma.user.findMany({
+        where: { active: true },
+        select: { name: true, email: true, role: true, companies: true },
+        orderBy: { name: 'asc' },
+      });
+      const assignees = users.filter(user => {
+        if (requesterIsAdmin || user.role === 'admin') return true;
+        const userCompanies = Object.keys(parseCompanyAccess(user.companies, user.role));
+        return userCompanies.some(company => requesterCompanies.includes(company));
+      }).map(({ name, email }) => ({ name, email }));
+      res.json(assignees);
+    } catch (error) {
+      console.error(error);
+      res.status(500).json({ error: 'Failed to load assignees' });
+    }
+  });
+
   app.post('/api/users', requirePermission('users:manage'), async (req, res) => {
     try {
       const email = String(req.body.email || '').trim().toLowerCase();
       const name = String(req.body.name || '').trim();
-      const password = String(req.body.password || '');
 
-      if (!email || !name || !password) {
-        return res.status(400).json({ error: 'Email, name, and password are required' });
-      }
-      if (password.length < MIN_PASSWORD_LENGTH) {
-        return res.status(400).json({ error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters` });
+      if (!email || !name) {
+        return res.status(400).json({ error: 'Email and name are required' });
       }
 
       const companies = normalizeCompanyAccessInput(req.body.companies);
@@ -496,12 +591,14 @@ export function registerAuthRoutes(app: Express, prisma: PrismaClient) {
       }
       const role = primaryRoleFromAccess(companies);
 
-      const passwordHash = await bcrypt.hash(password, 10);
+      const temporaryPassword = crypto.randomBytes(18).toString('base64url');
+      const passwordHash = await bcrypt.hash(temporaryPassword, 10);
       const user = await prisma.user.create({
         data: {
           email,
           name,
           passwordHash,
+          mustChangePassword: true,
           role,
           companies: serializeCompanyAccess(companies),
         },
@@ -523,16 +620,17 @@ export function registerAuthRoutes(app: Express, prisma: PrismaClient) {
         },
       });
 
-      void notifyUserCreated({
+      const delivery = await notifyUserCreated({
         prisma,
         toEmail: user.email,
         toName: user.name,
         role,
         companies: companyNamesFromAccess(companies),
+        temporaryPassword,
         createdBy: req.user?.email,
-      }).catch((err) => console.error('[email] welcome failed', err));
+      });
 
-      res.status(201).json(serializeUser(user));
+      res.status(201).json({ ...serializeUser(user), welcomeEmailSent: delivery.sent });
     } catch (error) {
       if ((error as { code?: string }).code === 'P2002') {
         return res.status(409).json({ error: 'Email already exists' });
@@ -542,10 +640,62 @@ export function registerAuthRoutes(app: Express, prisma: PrismaClient) {
     }
   });
 
+  app.post('/api/users/:id/resend-welcome', requirePermission('users:manage'), async (req, res) => {
+    try {
+      const existing = await prisma.user.findUnique({ where: { id: String(req.params.id) } });
+      if (!existing) return res.status(404).json({ error: 'User not found' });
+      if (!existing.active) return res.status(400).json({ error: 'Activate the user before sending a welcome email' });
+      if (!isEmailEnabled()) return res.status(503).json({ error: 'Email is not configured; password was not changed' });
+
+      const temporaryPassword = crypto.randomBytes(18).toString('base64url');
+      const companies = parseCompanyAccess(existing.companies, existing.role);
+      const role = primaryRoleFromAccess(companies);
+      const user = await prisma.user.update({
+        where: { id: existing.id },
+        data: {
+          passwordHash: await bcrypt.hash(temporaryPassword, 10),
+          mustChangePassword: true,
+        },
+      });
+      await bumpTokenVersion(prisma, user.id);
+
+      const delivery = await notifyUserCreated({
+        prisma,
+        toEmail: user.email,
+        toName: user.name,
+        role,
+        companies: companyNamesFromAccess(companies),
+        temporaryPassword,
+        createdBy: req.user?.email,
+      });
+      await auditFromRequest(prisma, req, {
+        category: 'security',
+        action: 'password_reset',
+        severity: 'warning',
+        success: delivery.sent,
+        entityType: 'user',
+        entityId: user.id,
+        entityLabel: user.email,
+        summary: delivery.sent
+          ? `Temporary password and welcome email resent to ${user.email}`
+          : `Temporary password rotated but welcome email delivery failed for ${user.email}`,
+        metadata: { emailSent: delivery.sent, emailMode: delivery.mode, mustChangePassword: true },
+      });
+
+      if (!delivery.sent) {
+        return res.status(502).json({ error: 'Password was reset, but the welcome email could not be sent' });
+      }
+      res.json({ ok: true, emailSent: true });
+    } catch (error) {
+      console.error('[email] Failed to resend user welcome email');
+      res.status(500).json({ error: 'Failed to resend welcome email' });
+    }
+  });
+
   app.patch('/api/users/:id', requirePermission('users:manage'), async (req, res) => {
     try {
       const body = req.body;
-      const existing = await prisma.user.findUnique({ where: { id: req.params.id } });
+      const existing = await prisma.user.findUnique({ where: { id: String(req.params.id) } });
       if (!existing) return res.status(404).json({ error: 'User not found' });
 
       const beforeAccess = parseCompanyAccess(existing.companies, existing.role);
@@ -554,6 +704,7 @@ export function registerAuthRoutes(app: Express, prisma: PrismaClient) {
         role?: string;
         active?: boolean;
         passwordHash?: string;
+        mustChangePassword?: boolean;
         companies?: string;
       } = {};
 
@@ -587,11 +738,12 @@ export function registerAuthRoutes(app: Express, prisma: PrismaClient) {
           return res.status(400).json({ error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters` });
         }
         data.passwordHash = await bcrypt.hash(password, 10);
+        data.mustChangePassword = true;
         passwordChanged = true;
       }
 
       const user = await prisma.user.update({
-        where: { id: req.params.id },
+        where: { id: String(req.params.id) },
         data,
       });
 
@@ -631,6 +783,37 @@ export function registerAuthRoutes(app: Express, prisma: PrismaClient) {
     } catch (error) {
       console.error(error);
       res.status(500).json({ error: 'Failed to update user' });
+    }
+  });
+
+  app.delete('/api/users/:id', requirePermission('users:manage'), async (req, res) => {
+    try {
+      const existing = await prisma.user.findUnique({ where: { id: String(req.params.id) } });
+      if (!existing) return res.status(404).json({ error: 'User not found' });
+      if (req.user?.id === existing.id) {
+        return res.status(400).json({ error: 'You cannot delete your own account' });
+      }
+
+      await prisma.user.delete({ where: { id: existing.id } });
+
+      await auditFromRequest(prisma, req, {
+        category: 'security',
+        action: 'delete',
+        severity: 'warning',
+        entityType: 'user',
+        entityId: existing.id,
+        entityLabel: existing.email,
+        summary: `Deleted user ${existing.name} (${existing.email})`,
+        changes: {
+          active: { from: existing.active, to: false },
+          deleted: { from: false, to: true },
+        },
+      });
+
+      res.json({ ok: true });
+    } catch (error) {
+      console.error(error);
+      res.status(500).json({ error: 'Failed to delete user' });
     }
   });
 }
