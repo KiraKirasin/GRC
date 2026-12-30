@@ -53,3 +53,43 @@ test.describe('Authentication', () => {
     await expect(page.locator('body')).toBeVisible();
   });
 });
+
+test.describe('Compliance risk card', () => {
+  test('opens the compliance register and the 4×4 risk card', async ({ page }) => {
+    await page.goto('/login');
+    await page.locator('input[type="email"]').fill(E2E_EMAIL);
+    await page.locator('input[type="password"]').fill(E2E_PASSWORD);
+    await page.getByRole('button', { name: /sign in|увійти|вхід/i }).click();
+
+    await page.goto('/risks');
+    await page.getByRole('button', { name: 'Комплаєнс-ризики' }).click();
+    await page.getByRole('button', { name: /додати ризик/i }).click();
+
+    await expect(page.getByText('Ймовірність')).toBeVisible();
+    await expect(page.getByText('Вплив')).toBeVisible();
+  });
+
+  test('API rejects compliance risk values outside 1–4', async ({ request }) => {
+    const login = await request.post('/api/auth/login', {
+      data: { email: E2E_EMAIL, password: E2E_PASSWORD },
+    });
+    expect(login.status()).toBe(200);
+    const { token } = await login.json();
+
+    const response = await request.post('/api/risks', {
+      headers: { Authorization: `Bearer ${token}` },
+      data: {
+        registerType: 'compliance',
+        riskCode: 'КР-99-99/2099-1',
+        status: 'open',
+        createdDate: new Date().toISOString().slice(0, 10),
+        inherentLikelihood: 5,
+        inherentImpact: 1,
+        controlLevel: 1,
+      },
+    });
+
+    expect(response.status()).toBe(400);
+    expect(await response.json()).toMatchObject({ error: 'inherentLikelihood must be in range 1–4' });
+  });
+});

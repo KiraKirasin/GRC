@@ -153,20 +153,84 @@ model RiskCriterion {
 }
 
 model RiskItem {
-  id                String  @id @default(cuid())
-  criterionId       Int
-  status            String  @default("identified")
-  inherentLikelihood Int   @default(1)
-  inherentImpact    Int     @default(1)
-  residualLikelihood Int   @default(1)
-  residualImpact    Int     @default(1)
-  owner             String  @default("")
-  treatmentPlan     String  @default("")
-  notes             String  @default("")
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  id                        String  @id @default(cuid())
+  criterionId               Int?
+  riskCode                  String  @default("")
+  registerType              String  @default("general")
+  title                     String  @default("")
+  assets                    String  @default("")
+  category                  String  @default("")
+  domain                    String  @default("")
+  company                   String  @default("")
+  businessUnit              String  @default("")
+  riskOwner                 String  @default("")
+  technicalOwner            String  @default("")
+  status                    String  @default("identified")
+  createdDate               String  @default("")
+  lastAssessment            String  @default("")
+  businessImpact            String  @default("")
+  threat                    String  @default("")
+  vulnerability             String  @default("")
+  descriptionTemplate       String  @default("short")
+  description               String  @default("")
+  inherentLikelihood        Int     @default(1)
+  inherentImpact            Int     @default(1)
+  residualLikelihood        Int     @default(1)
+  residualImpact            Int     @default(1)
+  existingControls          String  @default("[]")
+  mitigationsEnabled        Boolean @default(false)
+  mitigations               String  @default("[]")
+  frameworkMappings         String  @default("[]")
+  acceptance                String  @default("{}")
+  notes                     String  @default("")
+  discoveryDate             String  @default("")
+  occurrenceDate            String  @default("")
+  complianceSubcategory    String  @default("")
+  process                   String  @default("")
+  managementMethod          String  @default("")
+  managementReason          String  @default("")
+  operationalRiskRegistered Boolean @default(false)
+  nbuFlag                   Boolean @default(false)
+  resolutionDate            String  @default("")
+  lossType                  String  @default("")
+  controlLevel              Int     @default(1)
+  reassessmentReason        String  @default("")
+  reassessmentDate          String  @default("")
+  reassessmentLikelihood    Int     @default(1)
+  reassessmentImpact        Int     @default(1)
+  reassessmentControlLevel  Int     @default(1)
+  confidential              Boolean @default(false)
+  monitoring                String  @default("")
+  attachments               String  @default("[]")
+  owner                     String  @default("")
+  treatmentPlan             String  @default("")
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
 
-  criterion RiskCriterion @relation(fields: [criterionId], references: [id])
+  criterion RiskCriterion? @relation(fields: [criterionId], references: [id])
+  reassessments RiskReassessment[]
+
+  @@index([company])
+  @@index([registerType])
+  @@index([status])
+  @@index([riskCode])
+}
+
+model RiskReassessment {
+  id                 String   @id @default(cuid())
+  riskId             String
+  reassessmentDate   String
+  reason             String   @default("")
+  likelihood         Int      @default(1)
+  impact             Int      @default(1)
+  controlLevel       Int      @default(1)
+  createdBy          String   @default("")
+  createdAt          DateTime @default(now())
+
+  risk RiskItem @relation(fields: [riskId], references: [id], onDelete: Cascade)
+
+  @@index([riskId])
+  @@index([reassessmentDate])
 }
 
 // --- Tasks ---
@@ -232,16 +296,63 @@ model Policy {
 // --- Documents ---
 
 model GRCDocument {
+  id           String   @id @default(cuid())
+  company      String   @default("NovaPay LLC")
+  title        String
+  type         String   @default("other")
+  framework    String   @default("")
+  status       String   @default("active")
+  files        String   @default("[]")
+  links        String   @default("[]")
+  evidenceDate String   @default("")
+  expiresAt    String   @default("")
+  uploadedAt   DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model Evidence {
+  id           String   @id @default(cuid())
+  company      String   @default("")
+  title        String
+  type         String   @default("file")
+  source       String   @default("document")
+  sourceId     String   @default("")
+  value        String   @default("")
+  url          String   @default("")
+  framework    String   @default("")
+  controlCode  String   @default("")
+  riskCode     String   @default("")
+  systemIds    String   @default("[]")
+  assetIds     String   @default("[]")
+  evidenceDate String   @default("")
+  expiresAt    String   @default("")
+  attachments  String   @default("[]")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  bindings EvidenceBinding[]
+
+  @@index([company])
+  @@index([source])
+  @@index([framework])
+  @@index([controlCode])
+  @@index([riskCode])
+}
+
+model EvidenceBinding {
   id         String   @id @default(cuid())
-  company    String   @default("NovaPay LLC")
-  title      String
-  type       String   @default("other")
-  framework  String   @default("")
-  status     String   @default("active")
-  files      String   @default("[]")
-  links      String   @default("[]")
-  uploadedAt DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  evidenceId String
+  targetType String
+  targetId   String
+  scope      String   @default("")
+  attachedBy String   @default("")
+  attachedAt DateTime @default(now())
+  note       String   @default("")
+
+  evidence Evidence @relation(fields: [evidenceId], references: [id], onDelete: Cascade)
+
+  @@unique([evidenceId, targetType, targetId, scope])
+  @@index([targetType, targetId])
 }
 
 // --- Automated Checks ---

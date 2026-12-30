@@ -20,11 +20,12 @@ function formatSize(bytes: number) {
 export default function DocumentsPage() {
   const { t } = useTranslation();
   const { companyNames } = useCompanyDirectory();
-  const { documents, addDocument, deleteDocument } = useCompliance();
+  const { documents, addDocument, uploadDocumentFiles, deleteDocument } = useCompliance();
   const canWrite = usePermission('documents:write');
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ company: 'NovaPay LLC' as CompanyName, title: '', type: 'other' as DocumentType, framework: '', status: 'active' as 'active' | 'archived' });
   const [files, setFiles] = useState<{ name: string; size: number; type: string }[]>([]);
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [links, setLinks] = useState<string[]>(['']);
   const [search, setSearch] = useState('');
   const [companyFilter, setCompanyFilter] = useState('');
@@ -42,30 +43,39 @@ export default function DocumentsPage() {
     if (e.target.files) {
       const newFiles = Array.from(e.target.files).map(f => ({ name: f.name, size: f.size, type: f.type }));
       setFiles(prev => [...prev, ...newFiles]);
+      setSelectedFiles(prev => [...prev, ...Array.from(e.target.files || [])]);
     }
     e.target.value = '';
   };
 
-  const removeFile = (index: number) => setFiles(prev => prev.filter((_, i) => i !== index));
+  const removeFile = (index: number) => {
+    setFiles(prev => prev.filter((_, i) => i !== index));
+    setSelectedFiles(prev => prev.filter((_, i) => i !== index));
+  };
 
   const addLink = () => setLinks(prev => [...prev, '']);
   const removeLink = (index: number) => setLinks(prev => prev.filter((_, i) => i !== index));
   const updateLink = (index: number, value: string) => setLinks(prev => prev.map((l, i) => i === index ? value : l));
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const now = new Date().toISOString();
     const validLinks = links.filter(l => l.trim());
-    addDocument({ ...form, files, links: validLinks, uploadedAt: now, updatedAt: now });
+    const created = await addDocument({ ...form, files, links: validLinks, uploadedAt: now, updatedAt: now });
+    if (created && selectedFiles.length > 0) {
+      await uploadDocumentFiles(created.id, selectedFiles);
+    }
     setShowForm(false);
     setForm({ company: 'NovaPay LLC' as CompanyName, title: '', type: 'other' as DocumentType, framework: '', status: 'active' });
     setFiles([]);
     setLinks(['']);
+    setSelectedFiles([]);
   };
 
   const openForm = () => {
     setForm({ company: 'NovaPay LLC' as CompanyName, title: '', type: 'other' as DocumentType, framework: '', status: 'active' });
     setFiles([]);
+    setSelectedFiles([]);
     setLinks(['']);
     setShowForm(true);
   };

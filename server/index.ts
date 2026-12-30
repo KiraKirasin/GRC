@@ -25,6 +25,9 @@ import { registerCompanyRoutes } from './companies.js';
 import { setSmtpOverride } from './email/mailer.js';
 import { controlAssessmentStatus, normalizeControlAssessment } from './control-status.js';
 import { registerDashboardPreferenceRoutes } from './dashboard-preferences.js';
+import { registerRiskRoutes } from './risks.js';
+import { registerDocumentRoutes } from './documents.js';
+import { registerEvidenceRoutes } from './evidence.js';
 
 const PORT = Number(process.env.PORT || 3100);
 const adapter = new PrismaLibSql({ url: process.env.DATABASE_URL || 'file:./grc.db' });
@@ -268,6 +271,9 @@ registerInformationSystemRoutes(app, prisma);
 registerAdminImportRoutes(app, prisma);
 registerCopilotRoutes(app, prisma);
 registerCopilotAdminRoutes(app, prisma);
+registerRiskRoutes(app, prisma);
+registerDocumentRoutes(app, prisma);
+registerEvidenceRoutes(app, prisma);
 
 // Production: serve built SPA from Vite `dist/`
 if (process.env.NODE_ENV === 'production') {

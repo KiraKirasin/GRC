@@ -46,6 +46,9 @@ export const PERMISSIONS = {
   'audit:read': ['admin', 'auditor'],
   'copilot:use': ['admin', 'auditor', 'approver', 'implementer', 'reviewer', 'control_owner', 'app_manager'],
   'copilot:admin': ['admin'],
+  'risks:write': ['admin', 'approver', 'implementer', 'auditor'],
+  'risks:delete': ['admin', 'approver', 'auditor'],
+  'evidence:write': ['admin', 'approver', 'implementer', 'control_owner', 'auditor'],
 } as const satisfies Record<string, readonly UserRole[]>;
 
 export type Permission = keyof typeof PERMISSIONS;
